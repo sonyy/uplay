@@ -63,6 +63,16 @@
             android:maxLines="1"
             android:ellipsize="end"
             android:text="Channel" />
+
+        <ProgressBar
+            android:id="@+id/progressBar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="4dp"
+            android:layout_marginTop="4dp"
+            android:max="100"
+            android:progressTint="#4CAF50"
+            android:visibility="gone" />
     </LinearLayout>
 
     <ImageButton

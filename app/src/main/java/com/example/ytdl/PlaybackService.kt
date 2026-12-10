@@ -100,7 +100,8 @@ class PlaybackService : Service() {
         when (intent?.action) {
             ACTION_PLAY_INDEX -> {
                 val idx = intent.getIntExtra(EXTRA_INDEX, PlaylistStore.currentIndex(applicationContext))
-                playIndex(idx)
+                val url = intent.getStringExtra(EXTRA_VIDEO_URL)
+                playIndex(idx, url)
             }
             ACTION_PLAY_URL -> {
                 val url = intent.getStringExtra(EXTRA_VIDEO_URL).orEmpty()
@@ -109,7 +110,7 @@ class PlaybackService : Service() {
                 val stream = intent.getStringExtra(EXTRA_STREAM_URL)
                 val entry = PlaylistEntry(url, title, uploader, stream)
                 val idx = PlaylistStore.addOrReplace(applicationContext, entry)
-                playIndex(idx)
+                playIndex(idx, url)
             }
             ACTION_PAUSE -> pausePlayback()
             ACTION_RESUME -> resumePlayback()
@@ -133,7 +134,7 @@ class PlaybackService : Service() {
         super.onDestroy()
     }
 
-    private fun playIndex(index: Int) {
+    private fun playIndex(index: Int, targetUrl: String? = null) {
         val appCtx = applicationContext
         val gen = ++playGeneration
         resolveJob?.cancel()
@@ -142,13 +143,18 @@ class PlaybackService : Service() {
 
         PlaylistStore.load(appCtx)
         val list = PlaylistStore.entries(appCtx)
-        if (list.isEmpty() || index !in list.indices) {
+        val resolvedIndex = if (!targetUrl.isNullOrBlank()) {
+            list.indexOfFirst { it.videoUrl == targetUrl }
+        } else {
+            index
+        }
+        if (list.isEmpty() || resolvedIndex !in list.indices) {
             publishError("Playlist kosong")
             stopSelf()
             return
         }
-        PlaylistStore.setCurrent(appCtx, index)
-        val entry = list[index]
+        PlaylistStore.setCurrent(appCtx, resolvedIndex)
+        val entry = list[resolvedIndex]
         paused = false
         currentEntry = entry
         PlaybackStateHolder.progress.value = PlaybackProgress(0, 0)
@@ -166,8 +172,15 @@ class PlaybackService : Service() {
 
         AudioPrefetcher.prioritize(appCtx, entry)
         resolveJob = scope.launch {
-            val file = withTimeoutOrNull(FOREGROUND_TIMEOUT_MS) {
+            var file = withTimeoutOrNull(FOREGROUND_TIMEOUT_MS) {
                 AudioPrefetcher.ensureCached(appCtx, entry, foreground = true)
+            }
+            // A timeout while the download is still in flight is not a failure: wait once more
+            // instead of publishing a hard error the user then has to retry by hand.
+            if (file == null && gen == playGeneration && AudioPrefetcher.isRunning(entry.videoUrl)) {
+                file = withTimeoutOrNull(EXTENDED_WAIT_MS) {
+                    AudioPrefetcher.ensureCached(appCtx, entry, foreground = true)
+                }
             }
             if (gen != playGeneration) return@launch
             val ready = file ?: AudioCache.existing(appCtx, entry)
@@ -336,6 +349,7 @@ class PlaybackService : Service() {
         currentEntry = null
         PlaybackStateHolder.state.value = PlaybackUiState()
         PlaybackStateHolder.progress.value = PlaybackProgress(0, 0)
+        runCatching { PlaylistStore.setCurrent(applicationContext, -1) }
         updatePlaybackState(PlaybackState.STATE_STOPPED, 0L, 0f)
     }
 
@@ -385,6 +399,7 @@ class PlaybackService : Service() {
 
     private fun publishError(message: String) {
         PlaybackStateHolder.state.value = PlaybackUiState(error = message)
+        runCatching { PlaylistStore.setCurrent(applicationContext, -1) }
     }
 
     private fun buildNotification(entry: PlaylistEntry, loading: Boolean, playing: Boolean, pausedNow: Boolean): Notification {
@@ -480,6 +495,7 @@ class PlaybackService : Service() {
         private const val FOREGROUND_ID = 2001
         private const val TICK_MS = 500L
         private const val FOREGROUND_TIMEOUT_MS = 150_000L
+        private const val EXTENDED_WAIT_MS = 120_000L
 
         fun playNow(context: Context, entry: PlaylistEntry) {
             AudioStreamPlayerFacade.playNow(context, entry)

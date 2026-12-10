@@ -45,10 +45,14 @@ data class PlaylistEntry(
 }
 
 // Persisted queue. Service (background) and UI (foreground) share it via SharedPreferences + StateFlow.
+// Every mutation is serialized under [lock] so a full-list snapshot write can never clobber a
+// newer list written by another thread (prefetch IO vs. UI main thread).
 object PlaylistStore {
     private const val PREF = "ytdl_playlist"
     private const val KEY = "entries"
     private const val KEY_CURRENT = "current_index"
+
+    private val lock = Any()
 
     private val _flow = MutableStateFlow<List<PlaylistEntry>>(emptyList())
     val flow: StateFlow<List<PlaylistEntry>> = _flow
@@ -57,15 +61,17 @@ object PlaylistStore {
     val currentIndexFlow: StateFlow<Int> = _currentFlow
 
     fun load(context: Context) {
-        val prefs = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-        val arr = JSONArray(prefs.getString(KEY, "[]"))
-        val out = ArrayList<PlaylistEntry>(arr.length())
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            out.add(PlaylistEntry.fromJson(o))
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            val arr = JSONArray(prefs.getString(KEY, "[]"))
+            val out = ArrayList<PlaylistEntry>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                out.add(PlaylistEntry.fromJson(o))
+            }
+            _flow.value = out
+            _currentFlow.value = prefs.getInt(KEY_CURRENT, -1).coerceIn(-1, out.lastIndex)
         }
-        _flow.value = out
-        _currentFlow.value = prefs.getInt(KEY_CURRENT, -1)
     }
 
     private fun save(context: Context, list: List<PlaylistEntry>, current: Int) {
@@ -83,14 +89,14 @@ object PlaylistStore {
         if (_flow.value.isEmpty()) load(context)
     }
 
-    fun entries(context: Context): List<PlaylistEntry> {
+    fun entries(context: Context): List<PlaylistEntry> = synchronized(lock) {
         if (_flow.value.isEmpty()) load(context)
-        return _flow.value
+        _flow.value
     }
 
-    fun currentIndex(context: Context): Int {
+    fun currentIndex(context: Context): Int = synchronized(lock) {
         if (_flow.value.isEmpty()) load(context)
-        return _currentFlow.value
+        _currentFlow.value
     }
 
     fun current(context: Context): PlaylistEntry? {
@@ -99,7 +105,7 @@ object PlaylistStore {
         return if (idx in list.indices) list[idx] else null
     }
 
-    fun add(context: Context, entry: PlaylistEntry): Int {
+    fun add(context: Context, entry: PlaylistEntry): Int = synchronized(lock) {
         val list = entries(context).toMutableList()
         val existingIdx = list.indexOfFirst { it.videoUrl == entry.videoUrl }
         val idx: Int
@@ -110,27 +116,37 @@ object PlaylistStore {
             idx = list.lastIndex
         }
         save(context, list, _currentFlow.value)
-        return idx
+        idx
     }
 
-    fun addOrReplace(context: Context, entry: PlaylistEntry): Int {
+    fun addOrReplace(context: Context, entry: PlaylistEntry): Int = synchronized(lock) {
         val list = entries(context).toMutableList()
         val existingIdx = list.indexOfFirst { it.videoUrl == entry.videoUrl }
         val idx: Int
         if (existingIdx >= 0) {
-            list[existingIdx] = entry
+            // Keep the resolved stream/cache fields from the stored entry when the incoming
+            // entry (e.g. from search) does not carry them — otherwise a re-add wipes the
+            // suffix/path and forces a re-download under a possibly different extension.
+            val prev = list[existingIdx]
+            list[existingIdx] = entry.copy(
+                streamUrl = entry.streamUrl ?: prev.streamUrl,
+                locale = entry.locale ?: prev.locale,
+                trackType = entry.trackType ?: prev.trackType,
+                formatSuffix = entry.formatSuffix ?: prev.formatSuffix,
+                localPath = entry.localPath ?: prev.localPath
+            )
             idx = existingIdx
         } else {
             list.add(entry)
             idx = list.lastIndex
         }
         save(context, list, idx)
-        return idx
+        idx
     }
 
-    fun removeAt(context: Context, index: Int) {
+    fun removeAt(context: Context, index: Int): Boolean = synchronized(lock) {
         val list = entries(context).toMutableList()
-        if (index !in list.indices) return
+        if (index !in list.indices) return@synchronized false
         list.removeAt(index)
         var cur = _currentFlow.value
         cur = when {
@@ -140,15 +156,16 @@ object PlaylistStore {
             else -> cur
         }
         save(context, list, cur)
+        true
     }
 
-    fun clear(context: Context) {
+    fun clear(context: Context) = synchronized(lock) {
         save(context, emptyList(), -1)
     }
 
-    fun move(context: Context, from: Int, to: Int) {
+    fun move(context: Context, from: Int, to: Int) = synchronized(lock) {
         val list = entries(context).toMutableList()
-        if (from !in list.indices || to !in list.indices) return
+        if (from !in list.indices || to !in list.indices) return@synchronized
         val item = list.removeAt(from)
         list.add(to, item)
         var cur = _currentFlow.value
@@ -160,22 +177,23 @@ object PlaylistStore {
         save(context, list, cur)
     }
 
-    fun setCurrent(context: Context, index: Int) {
-        save(context, entries(context), index.coerceIn(-1, entries(context).lastIndex))
+    fun setCurrent(context: Context, index: Int) = synchronized(lock) {
+        val list = entries(context)
+        save(context, list, index.coerceIn(-1, list.lastIndex))
     }
 
-    fun updateStreamUrl(context: Context, videoUrl: String, streamUrl: String, locale: String?, trackType: String?, formatSuffix: String? = null) {
+    fun updateStreamUrl(context: Context, videoUrl: String, streamUrl: String, locale: String?, trackType: String?, formatSuffix: String? = null) = synchronized(lock) {
         val list = entries(context).toMutableList()
         val idx = list.indexOfFirst { it.videoUrl == videoUrl }
-        if (idx < 0) return
+        if (idx < 0) return@synchronized
         list[idx] = list[idx].copy(streamUrl = streamUrl, locale = locale, trackType = trackType, formatSuffix = formatSuffix ?: list[idx].formatSuffix)
         save(context, list, _currentFlow.value)
     }
 
-    fun updateLocalPath(context: Context, videoUrl: String, localPath: String) {
+    fun updateLocalPath(context: Context, videoUrl: String, localPath: String) = synchronized(lock) {
         val list = entries(context).toMutableList()
         val idx = list.indexOfFirst { it.videoUrl == videoUrl }
-        if (idx < 0) return
+        if (idx < 0) return@synchronized
         list[idx] = list[idx].copy(localPath = localPath)
         save(context, list, _currentFlow.value)
     }

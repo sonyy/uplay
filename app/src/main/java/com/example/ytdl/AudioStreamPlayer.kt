@@ -5,62 +5,73 @@ import android.content.Intent
 import androidx.core.content.ContextCompat
 
 // Facade used by UI: all actual playback happens in PlaybackService (foreground, background-safe).
-// Kept name/shape for minimal churn in MainActivity; state is driven by PlaybackService via flow/listener bridge.
+// Play requests are keyed by video URL so the service resolves the entry itself and an index
+// shift (reorder/remove) can never make it play the wrong song.
 object AudioStreamPlayerFacade {
 
     fun playNow(context: Context, entry: PlaylistEntry) {
-        val idx = PlaylistStore.addOrReplace(context, entry)
         val intent = Intent(context, PlaybackService::class.java).apply {
-            action = PlaybackService.ACTION_PLAY_INDEX
-            putExtra(PlaybackService.EXTRA_INDEX, idx)
+            action = PlaybackService.ACTION_PLAY_URL
+            putExtra(PlaybackService.EXTRA_VIDEO_URL, entry.videoUrl)
+            putExtra(PlaybackService.EXTRA_TITLE, entry.title)
+            putExtra(PlaybackService.EXTRA_UPLOADER, entry.uploader)
+            putExtra(PlaybackService.EXTRA_STREAM_URL, entry.streamUrl)
         }
         ContextCompat.startForegroundService(context, intent)
     }
 
     fun playIndex(context: Context, index: Int) {
         PlaylistStore.setCurrent(context, index)
+        val url = PlaylistStore.entries(context).getOrNull(index)?.videoUrl
         val intent = Intent(context, PlaybackService::class.java).apply {
             action = PlaybackService.ACTION_PLAY_INDEX
             putExtra(PlaybackService.EXTRA_INDEX, index)
+            if (url != null) putExtra(PlaybackService.EXTRA_VIDEO_URL, url)
         }
         ContextCompat.startForegroundService(context, intent)
     }
 
     fun toggleCurrent(context: Context) {
         val state = PlaybackStateHolder.state.value
-        val intent = Intent(context, PlaybackService::class.java).apply {
-            action = if (state.isPlaying) PlaybackService.ACTION_PAUSE else PlaybackService.ACTION_RESUME
-        }
-        ContextCompat.startForegroundService(context, intent)
+        send(
+            context,
+            Intent(context, PlaybackService::class.java).apply {
+                action = if (state.isPlaying) PlaybackService.ACTION_PAUSE else PlaybackService.ACTION_RESUME
+            }
+        )
     }
 
     fun pause(context: Context) {
-        val intent = Intent(context, PlaybackService::class.java).apply { action = PlaybackService.ACTION_PAUSE }
-        ContextCompat.startForegroundService(context, intent)
+        send(context, Intent(context, PlaybackService::class.java).apply { action = PlaybackService.ACTION_PAUSE })
     }
 
     fun next(context: Context) {
-        val intent = Intent(context, PlaybackService::class.java).apply { action = PlaybackService.ACTION_NEXT }
-        ContextCompat.startForegroundService(context, intent)
+        send(context, Intent(context, PlaybackService::class.java).apply { action = PlaybackService.ACTION_NEXT })
     }
 
     fun prev(context: Context) {
-        val intent = Intent(context, PlaybackService::class.java).apply { action = PlaybackService.ACTION_PREV }
-        ContextCompat.startForegroundService(context, intent)
+        send(context, Intent(context, PlaybackService::class.java).apply { action = PlaybackService.ACTION_PREV })
     }
 
     // Drag the playback bar: jump to the given millisecond position of the current track.
     fun seekTo(context: Context, positionMs: Int) {
-        val intent = Intent(context, PlaybackService::class.java).apply {
-            action = PlaybackService.ACTION_SEEK
-            putExtra(PlaybackService.EXTRA_POSITION_MS, positionMs.coerceAtLeast(0))
-        }
-        ContextCompat.startForegroundService(context, intent)
+        send(
+            context,
+            Intent(context, PlaybackService::class.java).apply {
+                action = PlaybackService.ACTION_SEEK
+                putExtra(PlaybackService.EXTRA_POSITION_MS, positionMs.coerceAtLeast(0))
+            }
+        )
     }
 
     fun stop(context: Context) {
-        val intent = Intent(context, PlaybackService::class.java).apply { action = PlaybackService.ACTION_STOP }
-        ContextCompat.startForegroundService(context, intent)
+        send(context, Intent(context, PlaybackService::class.java).apply { action = PlaybackService.ACTION_STOP })
+    }
+
+    // Control actions target an already-running foreground service; startService delivers the
+    // command without the startForegroundService 5-second contract that caused crashes.
+    private fun send(context: Context, intent: Intent) {
+        runCatching { context.startService(intent) }
     }
 }
 

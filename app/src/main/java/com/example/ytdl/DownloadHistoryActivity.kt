@@ -23,6 +23,7 @@ import com.example.ytdl.databinding.ActivityDownloadHistoryBinding
 import com.example.ytdl.download.DownloadService
 import com.example.ytdl.download.DownloadState
 import com.example.ytdl.download.HistoryStore
+import com.example.ytdl.download.StoredFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,17 +90,37 @@ class DownloadHistoryActivity : AppCompatActivity() {
     }
 
     private fun removeFromHistory(id: String) {
+        val task = HistoryStore.getDownloads(this).firstOrNull { it.id == id }
+        if (task != null && task.outputPath.isNotBlank()) {
+            StoredFile.delete(this, task.outputPath)
+        }
         HistoryStore.removeDownload(this, id)
         loadHistory()
         Toast.makeText(this, "Dihapus dari riwayat", Toast.LENGTH_SHORT).show()
     }
 
     private fun clearCompleted() {
-        val keep = HistoryStore.getDownloads(this).filter { it.state != DownloadState.COMPLETED && it.state != DownloadState.CANCELED }
-        HistoryStore.clearDownloads(this)
-        keep.forEach { HistoryStore.upsertDownload(this, it) }
-        loadHistory()
-        Toast.makeText(this, "Riwayat selesai dibersihkan", Toast.LENGTH_SHORT).show()
+        val all = HistoryStore.getDownloads(this)
+        val finished = all.filter { it.state == DownloadState.COMPLETED || it.state == DownloadState.CANCELED }
+        if (finished.isEmpty()) {
+            Toast.makeText(this, "Tidak ada unduhan selesai", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Hapus unduhan selesai?")
+            .setMessage("File yang sudah diunduh akan dihapus dari penyimpanan.")
+            .setPositiveButton("Hapus") { _, _ ->
+                finished.forEach { task ->
+                    if (task.outputPath.isNotBlank()) StoredFile.delete(this, task.outputPath)
+                }
+                val keep = all.filter { it.state != DownloadState.COMPLETED && it.state != DownloadState.CANCELED }
+                HistoryStore.clearDownloads(this)
+                keep.forEach { HistoryStore.upsertDownload(this, it) }
+                loadHistory()
+                Toast.makeText(this, "Unduhan selesai dibersihkan", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
     }
 
     private fun openFile(task: com.example.ytdl.download.DownloadTask) {

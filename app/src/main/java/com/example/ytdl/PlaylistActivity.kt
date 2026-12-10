@@ -6,8 +6,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.ImageView
+import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.ItemTouchHelper
@@ -36,10 +38,7 @@ class PlaylistActivity : AppCompatActivity() {
 
         adapter = PlaylistAdapter(
             onPlayClick = { position -> onPlayPauseAt(position) },
-            onRemoveClick = { position ->
-                PlaylistStore.removeAt(this, position)
-                render()
-            }
+            onRemoveClick = { position -> removeAt(position) }
         )
         binding.recycler.layoutManager = LinearLayoutManager(this)
         binding.recycler.adapter = adapter
@@ -51,6 +50,9 @@ class PlaylistActivity : AppCompatActivity() {
         }
         lifecycleScope.launch {
             PlaylistStore.currentIndexFlow.collect { idx -> adapter.setCurrentIndex(idx) }
+        }
+        lifecycleScope.launch {
+            AudioPrefetcher.progress.collect { map -> adapter.setProgress(map) }
         }
         lifecycleScope.launch {
             PlaybackStateHolder.state.collect { st ->
@@ -68,11 +70,7 @@ class PlaylistActivity : AppCompatActivity() {
                 AudioStreamPlayerFacade.playIndex(this, idx)
             }
         }
-        binding.btnClearAll.setOnClickListener {
-            PlaylistStore.clear(this)
-            AudioStreamPlayerFacade.stop(this)
-            render()
-        }
+        binding.btnClearAll.setOnClickListener { confirmClearAll() }
 
         render()
     }
@@ -80,6 +78,38 @@ class PlaylistActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         PlaylistStore.load(this)
+        render()
+    }
+
+    private fun removeAt(position: Int) {
+        val entries = PlaylistStore.entries(this)
+        val entry = entries.getOrNull(position) ?: return
+        val playing = PlaybackStateHolder.state.value.videoUrl == entry.videoUrl
+        AudioPrefetcher.cancel(entry.videoUrl)
+        if (playing) AudioStreamPlayerFacade.stop(this)
+        AudioCache.delete(this, entry)
+        PlaylistStore.removeAt(this, position)
+        render()
+    }
+
+    private fun confirmClearAll() {
+        if (PlaylistStore.entries(this).isEmpty()) return
+        AlertDialog.Builder(this)
+            .setTitle("Hapus semua lagu?")
+            .setMessage("Seluruh lagu di playlist beserta file audio yang tersimpan akan dihapus.")
+            .setPositiveButton("Hapus") { _, _ -> clearAll() }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun clearAll() {
+        val entries = PlaylistStore.entries(this)
+        AudioStreamPlayerFacade.stop(this)
+        entries.forEach { entry ->
+            AudioPrefetcher.cancel(entry.videoUrl)
+            AudioCache.delete(this, entry)
+        }
+        PlaylistStore.clear(this)
         render()
     }
 
@@ -145,10 +175,16 @@ class PlaylistAdapter(
 
     private var items: List<PlaylistEntry> = emptyList()
     private var currentIndex: Int = -1
+    private var progress: Map<String, AudioPrefetcher.PrefetchProgress> = emptyMap()
 
     fun submit(newItems: List<PlaylistEntry>, newCurrent: Int) {
         items = newItems
         currentIndex = newCurrent
+        notifyDataSetChanged()
+    }
+
+    fun setProgress(map: Map<String, AudioPrefetcher.PrefetchProgress>) {
+        progress = map
         notifyDataSetChanged()
     }
 
@@ -166,6 +202,7 @@ class PlaylistAdapter(
         val tvNumber: TextView = view.findViewById(R.id.tvNumber)
         val tvTitle: TextView = view.findViewById(R.id.tvTitle)
         val tvUploader: TextView = view.findViewById(R.id.tvUploader)
+        val progressBar: ProgressBar = view.findViewById(R.id.progressBar)
         val btnPlayPause: ImageButton = view.findViewById(R.id.btnPlayPause)
         val btnRemove: ImageButton = view.findViewById(R.id.btnRemove)
         val ivDrag: ImageView = view.findViewById(R.id.ivDrag)
@@ -192,6 +229,19 @@ class PlaylistAdapter(
             if (isCurrent) 0xFF4CAF50.toInt() else android.graphics.Color.WHITE
         )
         holder.ivPlayingEq.visibility = if (activelyPlaying) View.VISIBLE else View.GONE
+
+        val itemProgress = progress[entry.videoUrl]
+        if (itemProgress != null) {
+            holder.progressBar.visibility = View.VISIBLE
+            if (itemProgress.total > 0) {
+                holder.progressBar.isIndeterminate = false
+                holder.progressBar.progress = ((itemProgress.downloaded * 100) / itemProgress.total).toInt().coerceIn(0, 100)
+            } else {
+                holder.progressBar.isIndeterminate = true
+            }
+        } else {
+            holder.progressBar.visibility = View.GONE
+        }
 
         holder.btnPlayPause.setImageResource(
             if (activelyPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play

@@ -298,11 +298,17 @@ fun buildAudioLabel(
 // True when this option is the video's original-language track.
 fun AudioOption.isOriginalLanguageTrack(): Boolean = trackType == "ORIGINAL"
 
-// Highest-bitrate ORIGINAL track if present, else highest-bitrate overall.
+// Highest-bitrate ORIGINAL track if present. When no track is explicitly ORIGINAL, prefer tracks
+// the extractor could not classify (trackType == null) over ones explicitly marked DUBBED/
+// DESCRIPTIVE/SECONDARY, so the bitrate fallback never picks a dub (root cause of wrong audio).
 fun preferOriginalLanguage(audios: List<AudioOption>): AudioOption? {
     if (audios.isEmpty()) return null
     val originals = audios.filter { it.isOriginalLanguageTrack() }
-    val pool = if (originals.isNotEmpty()) originals else audios
+    val pool = when {
+        originals.isNotEmpty() -> originals
+        audios.any { it.trackType == null } -> audios.filter { it.trackType == null }
+        else -> audios
+    }
     return pool.maxByOrNull { it.bitrate }
 }
 

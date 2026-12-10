@@ -1,6 +1,7 @@
 package com.example.ytdl
 
 import android.content.Context
+import com.example.ytdl.extractor.AudioOption
 import com.example.ytdl.extractor.Extractor
 import com.example.ytdl.extractor.preferOriginalLanguage
 import kotlinx.coroutines.CancellationException
@@ -9,6 +10,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -21,7 +24,7 @@ import kotlin.coroutines.coroutineContext
 object AudioPrefetcher {
     @Volatile var enabled: Boolean = !isRobolectricPresent()
 
-    private const val PARALLEL_BACKGROUND = 1
+    private const val PARALLEL_BACKGROUND = 4
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val backgroundGate = Semaphore(PARALLEL_BACKGROUND)
@@ -30,6 +33,21 @@ object AudioPrefetcher {
     private val jobs = ConcurrentHashMap<String, Deferred<File?>>()
     private val running: MutableSet<String> = Collections.synchronizedSet(HashSet<String>())
     @Volatile private var foregroundUrl: String? = null
+
+    data class PrefetchProgress(val downloaded: Long, val total: Long)
+
+    private val _progress = MutableStateFlow<Map<String, PrefetchProgress>>(emptyMap())
+    val progress: StateFlow<Map<String, PrefetchProgress>> = _progress
+
+    private fun setProgress(videoUrl: String, value: PrefetchProgress?) {
+        synchronized(lock) {
+            val current = _progress.value
+            _progress.value = if (value == null) current - videoUrl else current + (videoUrl to value)
+        }
+    }
+
+    fun isRunning(videoUrl: String): Boolean =
+        running.contains(videoUrl) || jobs[videoUrl]?.isActive == true
 
     private fun isRobolectricPresent(): Boolean =
         runCatching { Class.forName("org.robolectric.Robolectric") }.isSuccess
@@ -60,6 +78,20 @@ object AudioPrefetcher {
                 jobs.remove(url, job)
             }
         }
+    }
+
+    fun cancel(videoUrl: String) {
+        if (videoUrl.isBlank()) return
+        synchronized(lock) {
+            jobs[videoUrl]?.let { job ->
+                if (!job.isCompleted) job.cancel()
+                jobs.remove(videoUrl, job)
+            }
+            running.remove(videoUrl)
+            if (foregroundUrl == videoUrl) foregroundUrl = null
+        }
+        AudioCache.cancel(videoUrl)
+        setProgress(videoUrl, null)
     }
 
     suspend fun ensureCached(context: Context, entry: PlaylistEntry, foreground: Boolean = false): File? {
@@ -127,38 +159,63 @@ object AudioPrefetcher {
             }
         }
         jobs[url] = deferred
-        deferred.invokeOnCompletion { jobs.remove(url, deferred) }
+        deferred.invokeOnCompletion {
+            jobs.remove(url, deferred)
+            setProgress(url, null)
+        }
         return deferred
+    }
+
+    // Resolve the preferred (original-language) audio URL, retrying once on a transient failure
+    // so a single network/429 error does not surface as a permanent "Gagal mengunduh".
+    private fun resolvePreferred(videoUrl: String): AudioOption? {
+        repeat(2) {
+            val audios = runCatching { Extractor.getStream(videoUrl).audios }.getOrNull()
+            if (audios != null) {
+                val chosen = preferOriginalLanguage(audios)
+                if (chosen != null) return chosen
+            }
+        }
+        return null
     }
 
     private suspend fun downloadToCache(app: Context, original: PlaylistEntry): File? {
         var entry = PlaylistStore.entries(app).firstOrNull { it.videoUrl == original.videoUrl } ?: original
-        var url = entry.streamUrl
-        if (url.isNullOrBlank()) {
-            val chosen = preferOriginalLanguage(Extractor.getStream(entry.videoUrl).audios)
-            if (chosen != null && !chosen.url.isNullOrBlank()) {
-                val chosenUrl = chosen.url
-                PlaylistStore.updateStreamUrl(app, entry.videoUrl, chosenUrl, chosen.locale, chosen.trackType, chosen.formatSuffix)
+
+        // A persisted URL is reused only if it is known to be the original-language track;
+        // otherwise re-resolve so a previously cached dub does not stick for this entry.
+        val shouldReResolve = entry.streamUrl.isNullOrBlank() || entry.trackType != "ORIGINAL"
+        if (shouldReResolve) {
+            val chosen = resolvePreferred(entry.videoUrl)
+            val chosenUrl = chosen?.url
+            if (!chosenUrl.isNullOrBlank() &&
+                (entry.streamUrl.isNullOrBlank() || chosen?.trackType == "ORIGINAL")
+            ) {
+                PlaylistStore.updateStreamUrl(app, entry.videoUrl, chosenUrl, chosen?.locale, chosen?.trackType, chosen?.formatSuffix)
                 entry = PlaylistStore.entries(app).firstOrNull { it.videoUrl == entry.videoUrl } ?: entry
-                url = chosenUrl
             }
         }
+        val url = entry.streamUrl
         if (url.isNullOrBlank()) return null
 
-        var file = AudioCache.download(app, entry.videoUrl, url, entry.formatSuffix)
+        var file = AudioCache.download(app, entry.videoUrl, url, entry.formatSuffix) { done, total ->
+            setProgress(entry.videoUrl, PrefetchProgress(done, total))
+        }
         if (!coroutineContext.isActive) return null
         if (file == null) {
             file = runCatching {
-                val chosen = preferOriginalLanguage(Extractor.getStream(entry.videoUrl).audios)
-                if (chosen == null || chosen.url.isNullOrBlank()) return@runCatching null
-                val fresh = chosen.url
+                val chosen = resolvePreferred(entry.videoUrl) ?: return@runCatching null
+                val fresh = chosen.url ?: return@runCatching null
                 PlaylistStore.updateStreamUrl(app, entry.videoUrl, fresh, chosen.locale, chosen.trackType, chosen.formatSuffix)
                 val refreshed = PlaylistStore.entries(app).firstOrNull { it.videoUrl == entry.videoUrl } ?: entry
-                AudioCache.download(app, refreshed.videoUrl, fresh, refreshed.formatSuffix)
+                AudioCache.download(app, refreshed.videoUrl, fresh, refreshed.formatSuffix) { done, total ->
+                    setProgress(refreshed.videoUrl, PrefetchProgress(done, total))
+                }
             }.getOrNull()
         }
         val cached: File? = file
         if (cached != null) PlaylistStore.updateLocalPath(app, entry.videoUrl, cached.absolutePath)
+        setProgress(entry.videoUrl, null)
         return cached
     }
 }
