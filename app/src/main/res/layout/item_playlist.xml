@@ -77,24 +77,48 @@
 
     <ImageButton
         android:id="@+id/btnPlayPause"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:src="@android:drawable/ic_media_play"
         android:contentDescription="Putar"
         android:scaleType="fitCenter"
-        android:padding="8dp"
+        android:padding="7dp"
+        app:tint="#FFFFFF" />
+
+    <ImageButton
+        android:id="@+id/btnDownload"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_marginStart="2dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:src="@android:drawable/stat_sys_download"
+        android:contentDescription="Download"
+        android:scaleType="fitCenter"
+        android:padding="7dp"
+        app:tint="#FFFFFF" />
+
+    <ImageButton
+        android:id="@+id/btnAddToPlaylist"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_marginStart="2dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:src="@android:drawable/ic_menu_add"
+        android:contentDescription="Tambah ke playlist lain"
+        android:scaleType="fitCenter"
+        android:padding="7dp"
         app:tint="#FFFFFF" />
 
     <ImageButton
         android:id="@+id/btnRemove"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:layout_marginStart="4dp"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_marginStart="2dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:src="@android:drawable/ic_menu_delete"
         android:contentDescription="Hapus dari playlist"
         android:scaleType="fitCenter"
-        android:padding="8dp"
+        android:padding="7dp"
         app:tint="#A8B0C0" />
 </LinearLayout>

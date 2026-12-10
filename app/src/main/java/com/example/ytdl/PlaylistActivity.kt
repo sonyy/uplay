@@ -4,11 +4,13 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.ProgressBar
-import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -17,12 +19,13 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.ytdl.databinding.ActivityPlaylistBinding
 import kotlinx.coroutines.launch
-import java.util.Collections
 
 class PlaylistActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityPlaylistBinding
     private lateinit var adapter: PlaylistAdapter
+    private var selectedPlaylistId: String = PlaylistStore.MAIN_ID
+    private var suppressSpinner = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,7 +41,9 @@ class PlaylistActivity : AppCompatActivity() {
 
         adapter = PlaylistAdapter(
             onPlayClick = { position -> onPlayPauseAt(position) },
-            onRemoveClick = { position -> removeAt(position) }
+            onRemoveClick = { position -> removeAt(position) },
+            onAddToOtherClick = { position -> addItemToOtherPlaylist(position) },
+            onDownloadClick = { position -> showDownloadSheet(position) }
         )
         binding.recycler.layoutManager = LinearLayoutManager(this)
         binding.recycler.adapter = adapter
@@ -46,7 +51,7 @@ class PlaylistActivity : AppCompatActivity() {
         ItemTouchHelper(PlaylistItemTouchHelper()).attachToRecyclerView(binding.recycler)
 
         lifecycleScope.launch {
-            PlaylistStore.flow.collect { render() }
+            PlaylistStore.playlistsFlow.collect { render() }
         }
         lifecycleScope.launch {
             PlaylistStore.currentIndexFlow.collect { idx -> adapter.setCurrentIndex(idx) }
@@ -64,13 +69,11 @@ class PlaylistActivity : AppCompatActivity() {
             PlaybackStateHolder.progress.collect { p -> binding.playerPanel.bindProgress(p) }
         }
 
-        binding.btnPlayAll.setOnClickListener {
-            val idx = PlaylistStore.currentIndex(this).takeIf { it >= 0 } ?: 0
-            if (PlaylistStore.entries(this).isNotEmpty()) {
-                AudioStreamPlayerFacade.playIndex(this, idx)
-            }
-        }
+        binding.btnPlayAll.setOnClickListener { playAll() }
         binding.btnClearAll.setOnClickListener { confirmClearAll() }
+        binding.btnNewPlaylist.setOnClickListener { promptNewPlaylist() }
+        binding.btnRenamePlaylist.setOnClickListener { promptRenamePlaylist() }
+        binding.btnDeletePlaylist.setOnClickListener { confirmDeletePlaylist() }
 
         render()
     }
@@ -81,50 +84,253 @@ class PlaylistActivity : AppCompatActivity() {
         render()
     }
 
+    private fun currentPlaylist(): NamedPlaylist {
+        val all = PlaylistStore.playlists(this)
+        return all.firstOrNull { it.id == selectedPlaylistId } ?: all.firstOrNull { it.id == PlaylistStore.MAIN_ID }
+            ?: NamedPlaylist(PlaylistStore.MAIN_ID, PlaylistStore.MAIN_DEFAULT_NAME, emptyList())
+    }
+
+    private fun render() {
+        val playlists = PlaylistStore.playlists(this)
+        if (playlists.none { it.id == selectedPlaylistId }) selectedPlaylistId = PlaylistStore.MAIN_ID
+
+        val names = playlists.map { it.name }
+        val spinnerAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, names)
+        spinnerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        suppressSpinner = true
+        binding.spinnerPlaylists.adapter = spinnerAdapter
+        val selIndex = playlists.indexOfFirst { it.id == selectedPlaylistId }.coerceAtLeast(0)
+        binding.spinnerPlaylists.setSelection(selIndex, false)
+        binding.spinnerPlaylists.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (suppressSpinner) {
+                    suppressSpinner = false
+                    return
+                }
+                val chosen = playlists.getOrNull(position) ?: return
+                selectedPlaylistId = chosen.id
+                renderPlaylist()
+            }
+
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        }
+        suppressSpinner = false
+
+        binding.btnDeletePlaylist.visibility = if (selectedPlaylistId == PlaylistStore.MAIN_ID) View.GONE else View.VISIBLE
+        binding.btnRenamePlaylist.contentDescription = if (selectedPlaylistId == PlaylistStore.MAIN_ID) "Rename / simpan sebagai playlist baru" else "Rename playlist"
+        renderPlaylist()
+    }
+
+    private fun renderPlaylist() {
+        val playlist = currentPlaylist()
+        val isMain = playlist.id == PlaylistStore.MAIN_ID
+        val currentIdx = if (isMain) PlaylistStore.currentIndex(this) else -1
+        adapter.submit(playlist.entries, currentIdx, isMain)
+        val empty = playlist.entries.isEmpty()
+        binding.emptyState.visibility = if (empty) View.VISIBLE else View.GONE
+        binding.recycler.visibility = if (empty) View.GONE else View.VISIBLE
+        binding.btnClearAll.visibility = if (empty) View.GONE else View.VISIBLE
+        binding.btnPlayAll.visibility = if (empty) View.GONE else View.VISIBLE
+        binding.tvCount.text = if (empty) "" else "${playlist.entries.size} lagu"
+    }
+
+    private fun playAll() {
+        val playlist = currentPlaylist()
+        if (playlist.entries.isEmpty()) return
+        if (playlist.id == PlaylistStore.MAIN_ID) {
+            val idx = PlaylistStore.currentIndex(this).takeIf { it >= 0 } ?: 0
+            AudioStreamPlayerFacade.playIndex(this, idx)
+            return
+        }
+        val first = playlist.entries.first()
+        val idx = PlaylistStore.addOrReplace(this, first)
+        AudioStreamPlayerFacade.playIndex(this, idx)
+    }
+
     private fun removeAt(position: Int) {
-        val entries = PlaylistStore.entries(this)
-        val entry = entries.getOrNull(position) ?: return
-        val playing = PlaybackStateHolder.state.value.videoUrl == entry.videoUrl
-        AudioPrefetcher.cancel(entry.videoUrl)
-        if (playing) AudioStreamPlayerFacade.stop(this)
-        AudioCache.delete(this, entry)
-        PlaylistStore.removeAt(this, position)
+        val playlist = currentPlaylist()
+        val entry = playlist.entries.getOrNull(position) ?: return
+        if (playlist.id == PlaylistStore.MAIN_ID) {
+            val playing = PlaybackStateHolder.state.value.videoUrl == entry.videoUrl
+            AudioPrefetcher.cancel(entry.videoUrl)
+            if (playing) AudioStreamPlayerFacade.stop(this)
+            AudioCache.delete(this, entry)
+            PlaylistStore.removeAt(this, position)
+        } else {
+            PlaylistStore.removeFromPlaylist(this, playlist.id, position)
+        }
         render()
     }
 
     private fun confirmClearAll() {
-        if (PlaylistStore.entries(this).isEmpty()) return
+        val playlist = currentPlaylist()
+        if (playlist.entries.isEmpty()) return
+        val title = if (playlist.id == PlaylistStore.MAIN_ID) "Hapus semua lagu?" else "Kosongkan playlist ini?"
+        val msg = if (playlist.id == PlaylistStore.MAIN_ID) {
+            "Seluruh lagu di playlist beserta file audio yang tersimpan akan dihapus."
+        } else {
+            "Semua item akan dihapus dari playlist \"${playlist.name}\"."
+        }
         AlertDialog.Builder(this)
-            .setTitle("Hapus semua lagu?")
-            .setMessage("Seluruh lagu di playlist beserta file audio yang tersimpan akan dihapus.")
+            .setTitle(title)
+            .setMessage(msg)
             .setPositiveButton("Hapus") { _, _ -> clearAll() }
             .setNegativeButton("Batal", null)
             .show()
     }
 
     private fun clearAll() {
-        val entries = PlaylistStore.entries(this)
-        AudioStreamPlayerFacade.stop(this)
-        entries.forEach { entry ->
-            AudioPrefetcher.cancel(entry.videoUrl)
-            AudioCache.delete(this, entry)
+        val playlist = currentPlaylist()
+        if (playlist.id == PlaylistStore.MAIN_ID) {
+            val entries = PlaylistStore.entries(this)
+            AudioStreamPlayerFacade.stop(this)
+            entries.forEach { entry ->
+                AudioPrefetcher.cancel(entry.videoUrl)
+                AudioCache.delete(this, entry)
+            }
+            PlaylistStore.clear(this)
+        } else {
+            val snapshot = playlist.entries.toList()
+            snapshot.indices.reversed().forEach { idx -> PlaylistStore.removeFromPlaylist(this, playlist.id, idx) }
         }
-        PlaylistStore.clear(this)
         render()
     }
 
-    private fun render() {
-        val entries = PlaylistStore.flow.value
-        adapter.submit(entries, PlaylistStore.currentIndex(this))
-        val empty = entries.isEmpty()
-        binding.emptyState.visibility = if (empty) View.VISIBLE else View.GONE
-        binding.recycler.visibility = if (empty) View.GONE else View.VISIBLE
-        binding.btnClearAll.visibility = if (empty) View.GONE else View.VISIBLE
-        binding.btnPlayAll.visibility = if (empty) View.GONE else View.VISIBLE
-        binding.tvCount.text = if (empty) "" else "${entries.size} lagu"
+    private fun promptNewPlaylist() {
+        val input = EditText(this)
+        input.hint = "Nama playlist"
+        AlertDialog.Builder(this)
+            .setTitle("Playlist baru")
+            .setView(input)
+            .setPositiveButton("Simpan") { _, _ ->
+                val name = input.text?.toString()?.trim().orEmpty()
+                if (name.isBlank()) {
+                    Toast.makeText(this, "Nama playlist kosong", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val created = PlaylistStore.createPlaylist(this, name)
+                selectedPlaylistId = created.id
+                render()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun promptRenamePlaylist() {
+        val playlist = currentPlaylist()
+        val input = EditText(this)
+        input.hint = "Nama playlist"
+        if (playlist.id != PlaylistStore.MAIN_ID) input.setText(playlist.name)
+        val title = if (playlist.id == PlaylistStore.MAIN_ID) "Simpan Main sebagai playlist baru" else "Rename playlist"
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(input)
+            .setPositiveButton("Simpan") { _, _ ->
+                val name = input.text?.toString()?.trim().orEmpty()
+                if (name.isBlank()) {
+                    Toast.makeText(this, "Nama playlist kosong", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                if (playlist.id == PlaylistStore.MAIN_ID) {
+                    val ok = PlaylistStore.renamePlaylist(this, PlaylistStore.MAIN_ID, name)
+                    if (ok) {
+                        Toast.makeText(this, "Main disimpan sebagai \"$name\"", Toast.LENGTH_SHORT).show()
+                        selectedPlaylistId = PlaylistStore.MAIN_ID
+                    }
+                } else {
+                    PlaylistStore.renamePlaylist(this, playlist.id, name)
+                }
+                render()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun confirmDeletePlaylist() {
+        val playlist = currentPlaylist()
+        if (playlist.id == PlaylistStore.MAIN_ID) return
+        AlertDialog.Builder(this)
+            .setTitle("Hapus playlist?")
+            .setMessage("Playlist \"${playlist.name}\" akan dihapus. File audio tidak dihapus.")
+            .setPositiveButton("Hapus") { _, _ ->
+                PlaylistStore.deletePlaylist(this, playlist.id)
+                selectedPlaylistId = PlaylistStore.MAIN_ID
+                render()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun addItemToOtherPlaylist(position: Int) {
+        val playlist = currentPlaylist()
+        val entry = playlist.entries.getOrNull(position) ?: return
+        val targets = PlaylistStore.playlists(this).filter { it.id != playlist.id }
+        val labels = targets.map { it.name }.toMutableList()
+        labels.add("+ Playlist baru")
+        AlertDialog.Builder(this)
+            .setTitle("Tambah ke playlist")
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (which == labels.lastIndex) {
+                    promptCreateAndAdd(entry)
+                } else {
+                    val target = targets.getOrNull(which) ?: return@setItems
+                    PlaylistStore.addToPlaylist(this, target.id, entry)
+                    Toast.makeText(this, "Ditambah ke ${target.name}", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun promptCreateAndAdd(entry: PlaylistEntry) {
+        val input = EditText(this)
+        input.hint = "Nama playlist"
+        AlertDialog.Builder(this)
+            .setTitle("Playlist baru")
+            .setView(input)
+            .setPositiveButton("Simpan") { _, _ ->
+                val name = input.text?.toString()?.trim().orEmpty()
+                if (name.isBlank()) {
+                    Toast.makeText(this, "Nama playlist kosong", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val created = PlaylistStore.createPlaylist(this, name)
+                PlaylistStore.addToPlaylist(this, created.id, entry)
+                Toast.makeText(this, "Ditambah ke ${created.name}", Toast.LENGTH_SHORT).show()
+                render()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun showDownloadSheet(position: Int) {
+        val playlist = currentPlaylist()
+        val entry = playlist.entries.getOrNull(position) ?: return
+        val sheet = DownloadBottomSheet.newInstance(
+            entry.videoUrl,
+            entry.title.ifBlank { entry.videoUrl },
+            entry.uploader,
+            ""
+        )
+        sheet.show(supportFragmentManager, "download_sheet")
     }
 
     private fun onPlayPauseAt(position: Int) {
+        val playlist = currentPlaylist()
+        if (playlist.id != PlaylistStore.MAIN_ID) {
+            val entry = playlist.entries.getOrNull(position) ?: return
+            val st = PlaybackStateHolder.state.value
+            if (st.videoUrl == entry.videoUrl && (st.isPlaying || st.isLoading)) {
+                AudioStreamPlayerFacade.pause(this)
+            } else if (st.videoUrl == entry.videoUrl && st.isPaused) {
+                AudioStreamPlayerFacade.toggleCurrent(this)
+            } else {
+                val idx = PlaylistStore.addOrReplace(this, entry)
+                AudioStreamPlayerFacade.playIndex(this, idx)
+            }
+            adapter.refreshPlaybackState()
+            return
+        }
         val entries = PlaylistStore.entries(this)
         if (position !in entries.indices) return
         val st = PlaybackStateHolder.state.value
@@ -136,7 +342,6 @@ class PlaylistActivity : AppCompatActivity() {
             isCurrent && st.isLoading -> AudioStreamPlayerFacade.pause(this)
             else -> AudioStreamPlayerFacade.playIndex(this, position)
         }
-        // Reflect immediately (service will also publish soon).
         adapter.refreshPlaybackState()
     }
 
@@ -154,14 +359,12 @@ class PlaylistActivity : AppCompatActivity() {
             val from = viewHolder.bindingAdapterPosition
             val to = target.bindingAdapterPosition
             if (from == RecyclerView.NO_POSITION || to == RecyclerView.NO_POSITION) return false
-            PlaylistStore.move(this@PlaylistActivity, from, to)
+            PlaylistStore.moveInPlaylist(this@PlaylistActivity, selectedPlaylistId, from, to)
             adapter.notifyItemMoved(from, to)
             return true
         }
 
-        override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
-            // Swipe disabled (movement flags are drag-only); present for completeness.
-        }
+        override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {}
 
         override fun isLongPressDragEnabled(): Boolean = true
         override fun isItemViewSwipeEnabled(): Boolean = false
@@ -170,16 +373,20 @@ class PlaylistActivity : AppCompatActivity() {
 
 class PlaylistAdapter(
     private val onPlayClick: (Int) -> Unit,
-    private val onRemoveClick: (Int) -> Unit
+    private val onRemoveClick: (Int) -> Unit,
+    private val onAddToOtherClick: (Int) -> Unit,
+    private val onDownloadClick: (Int) -> Unit
 ) : RecyclerView.Adapter<PlaylistAdapter.VH>() {
 
     private var items: List<PlaylistEntry> = emptyList()
     private var currentIndex: Int = -1
+    private var isMain: Boolean = true
     private var progress: Map<String, AudioPrefetcher.PrefetchProgress> = emptyMap()
 
-    fun submit(newItems: List<PlaylistEntry>, newCurrent: Int) {
+    fun submit(newItems: List<PlaylistEntry>, newCurrent: Int, main: Boolean) {
         items = newItems
         currentIndex = newCurrent
+        isMain = main
         notifyDataSetChanged()
     }
 
@@ -204,8 +411,9 @@ class PlaylistAdapter(
         val tvUploader: TextView = view.findViewById(R.id.tvUploader)
         val progressBar: ProgressBar = view.findViewById(R.id.progressBar)
         val btnPlayPause: ImageButton = view.findViewById(R.id.btnPlayPause)
+        val btnDownload: ImageButton = view.findViewById(R.id.btnDownload)
+        val btnAddToPlaylist: ImageButton = view.findViewById(R.id.btnAddToPlaylist)
         val btnRemove: ImageButton = view.findViewById(R.id.btnRemove)
-        val ivDrag: ImageView = view.findViewById(R.id.ivDrag)
         val ivPlayingEq: ImageView = view.findViewById(R.id.ivPlayingEq)
     }
 
@@ -219,7 +427,11 @@ class PlaylistAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) {
         val entry = items[position]
         val st = PlaybackStateHolder.state.value
-        val isCurrent = if (st.videoUrl != null) st.videoUrl == entry.videoUrl else position == currentIndex
+        val isCurrent = if (isMain) {
+            if (st.videoUrl != null) st.videoUrl == entry.videoUrl else position == currentIndex
+        } else {
+            st.videoUrl == entry.videoUrl
+        }
         val activelyPlaying = isCurrent && (st.isPlaying || st.isLoading)
 
         holder.tvNumber.text = (position + 1).toString()
@@ -247,9 +459,10 @@ class PlaylistAdapter(
             if (activelyPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
         )
         holder.btnPlayPause.contentDescription = if (activelyPlaying) "Jeda" else "Putar"
-        holder.btnPlayPause.setOnClickListener { onPlayClick(position) }
-        holder.btnRemove.setOnClickListener { onRemoveClick(position) }
-        holder.ivDrag.setOnClickListener { /* drag via long-press anywhere; handle kept for affordance */ }
-        holder.itemView.setOnClickListener { onPlayClick(position) }
+        holder.btnPlayPause.setOnClickListener { onPlayClick(holder.bindingAdapterPosition) }
+        holder.btnDownload.setOnClickListener { onDownloadClick(holder.bindingAdapterPosition) }
+        holder.btnAddToPlaylist.setOnClickListener { onAddToOtherClick(holder.bindingAdapterPosition) }
+        holder.btnRemove.setOnClickListener { onRemoveClick(holder.bindingAdapterPosition) }
+        holder.itemView.setOnClickListener { onPlayClick(holder.bindingAdapterPosition) }
     }
 }
