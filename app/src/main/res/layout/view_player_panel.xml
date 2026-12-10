@@ -5,10 +5,10 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:background="#181A20"
-    android:paddingStart="12dp"
-    android:paddingEnd="12dp"
-    android:paddingTop="6dp"
-    android:paddingBottom="8dp"
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp"
+    android:paddingTop="4dp"
+    android:paddingBottom="6dp"
     android:elevation="8dp">
 
     <TextView
@@ -35,14 +35,14 @@
     <SeekBar
         android:id="@+id/playerSeek"
         android:layout_width="match_parent"
-        android:layout_height="30dp"
-        android:layout_marginTop="1dp"
+        android:layout_height="28dp"
+        android:layout_marginTop="2dp"
         android:max="0"
         android:progress="0"
         android:paddingTop="0dp"
         android:paddingBottom="0dp"
-        android:paddingStart="0dp"
-        android:paddingEnd="0dp" />
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -70,43 +70,46 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="1dp"
+        android:layout_marginTop="2dp"
         android:orientation="horizontal"
-        android:gravity="center">
+        android:gravity="center"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp">
 
         <ImageButton
             android:id="@+id/btnPlayerPrev"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@android:drawable/ic_media_previous"
             android:contentDescription="Sebelumnya"
             android:scaleType="fitCenter"
-            android:padding="10dp"
+            android:padding="8dp"
             app:tint="#FFFFFF" />
 
         <ImageButton
             android:id="@+id/btnPlayerPlayPause"
-            android:layout_width="50dp"
-            android:layout_height="50dp"
-            android:layout_marginStart="16dp"
-            android:layout_marginEnd="16dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@android:drawable/ic_media_play"
             android:contentDescription="Putar"
             android:scaleType="fitCenter"
-            android:padding="10dp"
+            android:padding="8dp"
             app:tint="#FFFFFF" />
 
         <ImageButton
             android:id="@+id/btnPlayerNext"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@android:drawable/ic_media_next"
             android:contentDescription="Berikutnya"
             android:scaleType="fitCenter"
-            android:padding="10dp"
+            android:padding="8dp"
             app:tint="#FFFFFF" />
     </LinearLayout>
 </LinearLayout>

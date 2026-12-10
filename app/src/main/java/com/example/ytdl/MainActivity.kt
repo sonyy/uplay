@@ -17,6 +17,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.ArrayAdapter
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -68,6 +69,22 @@ class MainActivity : AppCompatActivity() {
         binding.recycler.layoutManager = LinearLayoutManager(this)
         binding.recycler.adapter = adapter
 
+        binding.recycler.addOnScrollListener(object : androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: androidx.recyclerview.widget.RecyclerView, dx: Int, dy: Int) {
+                super.onScrolled(recyclerView, dx, dy)
+                val layoutManager = recyclerView.layoutManager as? LinearLayoutManager ?: return
+                val visibleItemCount = layoutManager.childCount
+                val totalItemCount = layoutManager.itemCount
+                val firstVisibleItemPosition = layoutManager.findFirstVisibleItemPosition()
+                if (firstVisibleItemPosition >= 0 && visibleItemCount > 0) {
+                    val lastVisibleItemPosition = firstVisibleItemPosition + visibleItemCount - 1
+                    val isAtBottom = lastVisibleItemPosition >= totalItemCount - 1
+                    val hasMore = nextPage != null
+                    binding.btnLoadMore.visibility = if (isAtBottom && hasMore) View.VISIBLE else View.GONE
+                }
+            }
+        })
+
         lifecycleScope.launch {
             PlaybackStateHolder.state.collect { st ->
                 when {
@@ -77,11 +94,6 @@ class MainActivity : AppCompatActivity() {
                     }
                     st.isLoading -> binding.statusText.text = "Memuat audio..."
                     st.isPlaying -> binding.statusText.text = "Memutar: ${st.title.take(60)}"
-                    st.videoUrl != null -> {
-                        if (currentQuery.isNotBlank() && items.isNotEmpty()) {
-                            binding.statusText.text = "${items.size} hasil"
-                        }
-                    }
                 }
                 adapter.refreshPlayingIcons()
                 binding.playerPanel.bind(st)
@@ -193,9 +205,45 @@ class MainActivity : AppCompatActivity() {
 
     private fun onAddToPlaylist(item: VideoItem) {
         val entry = PlaylistEntry(videoUrl = item.url, title = item.name, uploader = item.uploaderName)
-        val idx = PlaylistStore.add(this, entry)
-        AudioPrefetcher.prefetch(this, entry)
-        Toast.makeText(this, "Ditambah ke playlist (#${idx + 1})", Toast.LENGTH_SHORT).show()
+        val playlists = PlaylistStore.playlists(this)
+        val labels = playlists.map { p -> "${p.name} (${p.entries.size})" }.toMutableList()
+        labels.add("+ Playlist baru")
+        AlertDialog.Builder(this)
+            .setTitle("Tambah ke playlist")
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (which == labels.lastIndex) {
+                    promptCreatePlaylistAndAdd(entry)
+                } else {
+                    val target = playlists.getOrNull(which) ?: return@setItems
+                    val idx = PlaylistStore.addToPlaylist(this, target.id, entry)
+                    AudioPrefetcher.prefetch(this, entry)
+                    val pos = if (idx >= 0) idx + 1 else target.entries.size + 1
+                    Toast.makeText(this, "Ditambah ke ${target.name} (#$pos)", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun promptCreatePlaylistAndAdd(entry: PlaylistEntry) {
+        val input = android.widget.EditText(this)
+        input.hint = "Nama playlist"
+        AlertDialog.Builder(this)
+            .setTitle("Playlist baru")
+            .setView(input)
+            .setPositiveButton("Simpan") { _, _ ->
+                val name = input.text?.toString()?.trim().orEmpty()
+                if (name.isBlank()) {
+                    Toast.makeText(this, "Nama playlist kosong", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val created = PlaylistStore.createPlaylist(this, name)
+                PlaylistStore.addToPlaylist(this, created.id, entry)
+                AudioPrefetcher.prefetch(this, entry)
+                Toast.makeText(this, "Ditambah ke ${created.name}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
     }
 
     private fun doSearch() {
@@ -227,9 +275,9 @@ class MainActivity : AppCompatActivity() {
                 items.addAll(result.items)
                 nextPage = result.nextPage
                 adapter.notifyItemRangeInserted(start, result.items.size)
-                binding.btnLoadMore.visibility = if (nextPage != null) View.VISIBLE else View.GONE
+                binding.btnLoadMore.visibility = if (nextPage != null) View.GONE else View.GONE
                 binding.emptyState.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
-                binding.statusText.text = if (items.isEmpty()) "Tidak ada hasil" else "${items.size} hasil"
+                binding.statusText.text = if (items.isEmpty()) "Tidak ada hasil" else "Siap"
                 result.correctedSearch?.let {
                     Toast.makeText(this@MainActivity, "Saran: $it", Toast.LENGTH_SHORT).show()
                 }
