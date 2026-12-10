@@ -119,7 +119,6 @@ class MainActivity : AppCompatActivity() {
         setupSuggestions()
 
         binding.emptyState.text = "Cari video YouTube lalu download MP3/video.\nTanpa API key, tanpa layanan berbayar."
-        maybeAskNotificationPermission()
         resumeIncompleteDownloads()
         updateSavePathDisplay()
     }

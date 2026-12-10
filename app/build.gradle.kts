@@ -60,6 +60,10 @@ dependencies {
     implementation("androidx.fragment:fragment-ktx:1.8.2")
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
 
+    // ExoPlayer (Media3) for audio streaming (supports progressive download + playback)
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-datasource-okhttp:1.4.1")
+
     // Direct YouTube extraction (no API key, no paid service)
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
     // NewPipeExtractor needs an OkHttp-based Downloader

@@ -20,7 +20,9 @@ import android.provider.DocumentsContract
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.ytdl.R
+import com.example.ytdl.AudioCache
 import com.example.ytdl.AudioToMp3Converter
+import com.example.ytdl.PlaylistEntry
 import com.example.ytdl.SettingsActivity
 import com.example.ytdl.extractor.Extractor
 import kotlinx.coroutines.CoroutineScope
@@ -92,6 +94,32 @@ class DownloadService : Service() {
             val maxAttempts = 3
             var attempt = 0
             var completedDownload = alreadyComplete
+
+            // If audio download and file already exists in playback cache, use it directly
+            if (!completedDownload && (task.kind == DownloadKind.AUDIO_ORIGINAL || task.kind == DownloadKind.AUDIO_MP3)) {
+                val playlistEntry = PlaylistEntry(
+                    videoUrl = task.videoPageUrl,
+                    title = task.title,
+                    uploader = task.uploader
+                )
+                AudioCache.existing(appCtx, playlistEntry)?.let { cached ->
+                    val cachedFile = cached
+                    if (cachedFile.exists() && cachedFile.length() > 0L) {
+                        val partFile = tempFileFor(appCtx, task)
+                        try {
+                            cachedFile.copyTo(partFile)
+                            completedDownload = true
+                            task.bytesDownloaded = cachedFile.length()
+                            task.totalBytes = cachedFile.length()
+                            task.message = "Menggunakan cache lokal..."
+                            saveAndNotify(task)
+                        } catch (_: Exception) {
+                            // fall through to download
+                        }
+                    }
+                }
+            }
+
             while (attempt < maxAttempts && !completedDownload) {
                 attempt++
                 val streamUrl = resolveSourceUrl(task, attempt) ?: throw IOException("Link unduhan tidak tersedia")

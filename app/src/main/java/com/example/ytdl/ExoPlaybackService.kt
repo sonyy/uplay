@@ -1,0 +1,458 @@
+package com.example.ytdl
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import androidx.core.content.ContextCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.common.PlaybackException
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.TimeUnit
+import okhttp3.OkHttpClient
+
+@UnstableApi
+class ExoPlaybackService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var exoPlayer: ExoPlayer? = null
+    private var mediaSession: MediaSession? = null
+    private val tickerHandler = Handler(Looper.getMainLooper())
+    private var tickerRunning = false
+    private val tickerRunnable = object : Runnable {
+        override fun run() {
+            if (!tickerRunning) return
+            val player = exoPlayer ?: return
+            val (pos, dur) = positionDuration(player)
+            PlaybackStateHolder.progress.value = PlaybackProgress(pos, dur)
+            updatePlaybackState(PlaybackState.STATE_PLAYING, pos.toLong(), 1f)
+            tickerHandler.postDelayed(this, TICK_MS)
+        }
+    }
+
+    companion object {
+        @Volatile var playGeneration = 0L
+        @Volatile var paused = false
+        const val ACTION_PLAY_INDEX = "com.example.ytdl.playback.PLAY_INDEX"
+        const val ACTION_PLAY_URL = "com.example.ytdl.playback.PLAY_URL"
+        const val ACTION_PAUSE = "com.example.ytdl.playback.PAUSE"
+        const val ACTION_RESUME = "com.example.ytdl.playback.RESUME"
+        const val ACTION_NEXT = "com.example.ytdl.playback.NEXT"
+        const val ACTION_PREV = "com.example.ytdl.playback.PREV"
+        const val ACTION_STOP = "com.example.ytdl.playback.STOP"
+        const val ACTION_SEEK = "com.example.ytdl.playback.SEEK"
+        const val EXTRA_INDEX = "index"
+        const val EXTRA_VIDEO_URL = "video_url"
+        const val EXTRA_TITLE = "title"
+        const val EXTRA_UPLOADER = "uploader"
+        const val EXTRA_STREAM_URL = "stream_url"
+        const val EXTRA_POSITION_MS = "position_ms"
+        const val CHANNEL_ID = "playback"
+        const val FOREGROUND_ID = 2001
+        const val TICK_MS = 500L
+        const val FOREGROUND_TIMEOUT_MS = 150_000L
+        const val EXTENDED_WAIT_MS = 120_000L
+
+        fun playNow(context: Context, entry: PlaylistEntry) {
+            AudioStreamPlayerFacade.playNow(context, entry)
+        }
+    }
+
+    private var currentGen: Long = 0
+
+    override fun onCreate() {
+        super.onCreate()
+        ensureChannel()
+
+        val okHttpClient = OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
+
+        val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
+
+        val mediaSourceFactory = ProgressiveMediaSource.Factory(dataSourceFactory)
+
+        exoPlayer = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .build()
+            .also { player ->
+                player.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(state: Int) {
+                        onExoPlayerStateChanged(state)
+                    }
+                    override fun onPlayerError(error: PlaybackException) {
+                        onExoPlayerError(error)
+                    }
+                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        onMediaItemTransition(mediaItem, reason)
+                    }
+                })
+            }
+
+        mediaSession = MediaSession(this, "ytdl").apply {
+            setCallback(object : MediaSession.Callback() {
+                override fun onPlay() { exoPlayer?.playWhenReady = true }
+                override fun onPause() { exoPlayer?.pause() }
+                override fun onSkipToNext() { playNext() }
+                override fun onSkipToPrevious() { playPrev() }
+                override fun onSeekTo(pos: Long) { exoPlayer?.seekTo(pos) }
+                override fun onStop() {
+                    stopPlayback()
+                    stopForegroundCompat()
+                    stopSelf()
+                }
+            })
+            setFlags(
+                MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
+                    MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS
+            )
+            setSessionActivity(mainPendingIntent())
+            isActive = true
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        scope.cancel()
+        tickerHandler.removeCallbacks(tickerRunnable)
+        exoPlayer?.release()
+        exoPlayer = null
+        mediaSession?.release()
+        mediaSession = null
+        stopForegroundCompat()
+        super.onDestroy()
+    }
+
+    private fun onExoPlayerStateChanged(state: Int) {
+        if (state == Player.STATE_BUFFERING) {
+            publishState(isLoading = true, isPlaying = false)
+        } else if (state == Player.STATE_READY) {
+            if (paused) {
+                publishState(isLoading = false, isPlaying = false, isPaused = true)
+            } else {
+                startTicker()
+                publishState(isLoading = false, isPlaying = true)
+            }
+        } else if (state == Player.STATE_ENDED) {
+            playNext()
+        }
+    }
+
+    private fun onExoPlayerError(error: PlaybackException) {
+        if (currentGen != playGeneration) return
+        publishError("Gagal memutar audio: ${error.message}")
+        stopSelf()
+    }
+
+    private fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+            playNext()
+        }
+    }
+
+    private fun playNext() {
+        val next = PlaylistStore.nextIndex(applicationContext)
+        if (PlaylistStore.entries(applicationContext).size > 1 && next >= 0) {
+            playIndex(next)
+        } else {
+            publishState(isLoading = false, isPlaying = false)
+            stopForegroundCompat()
+            stopSelf()
+        }
+    }
+
+    private fun playPrev() {
+        val prev = PlaylistStore.prevIndex(applicationContext)
+        if (PlaylistStore.entries(applicationContext).size > 1 && prev >= 0) {
+            playIndex(prev)
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_PLAY_INDEX -> {
+                val idx = intent.getIntExtra(EXTRA_INDEX, PlaylistStore.currentIndex(applicationContext))
+                val url = intent.getStringExtra(EXTRA_VIDEO_URL)
+                playIndex(idx, url)
+            }
+            ACTION_PLAY_URL -> {
+                val url = intent.getStringExtra(EXTRA_VIDEO_URL).orEmpty()
+                val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+                val uploader = intent.getStringExtra(EXTRA_UPLOADER).orEmpty()
+                val stream = intent.getStringExtra(EXTRA_STREAM_URL)
+                val entry = PlaylistEntry(url, title, uploader, stream)
+                val idx = PlaylistStore.addOrReplace(applicationContext, entry)
+                playIndex(idx, url)
+            }
+            ACTION_PAUSE -> exoPlayer?.pause()
+            ACTION_RESUME -> exoPlayer?.playWhenReady = true
+            ACTION_NEXT -> {
+                val next = PlaylistStore.nextIndex(applicationContext)
+                if (PlaylistStore.entries(applicationContext).size > 1 && next >= 0) {
+                    playIndex(next)
+                }
+            }
+            ACTION_PREV -> {
+                val prev = PlaylistStore.prevIndex(applicationContext)
+                if (PlaylistStore.entries(applicationContext).size > 1 && prev >= 0) {
+                    playIndex(prev)
+                }
+            }
+            ACTION_SEEK -> {
+                val pos = intent.getIntExtra(EXTRA_POSITION_MS, 0)
+                exoPlayer?.seekTo(pos.toLong())
+            }
+            ACTION_STOP -> {
+                stopPlayback()
+                stopSelf()
+                stopForegroundCompat()
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun playIndex(index: Int, targetUrl: String? = null) {
+        val appCtx = applicationContext
+        currentGen = ++playGeneration
+        exoPlayer?.stop()
+        exoPlayer?.clearMediaItems()
+
+        PlaylistStore.load(appCtx)
+        val list = PlaylistStore.entries(appCtx)
+        val resolvedIndex = if (!targetUrl.isNullOrBlank()) {
+            list.indexOfFirst { it.videoUrl == targetUrl }
+        } else {
+            index
+        }
+        if (list.isEmpty() || resolvedIndex !in list.indices) {
+            publishError("Playlist kosong")
+            stopSelf()
+            return
+        }
+        PlaylistStore.setCurrent(appCtx, resolvedIndex)
+        val entry = list[resolvedIndex]
+        paused = false
+
+        val local = AudioCache.existing(appCtx, entry)
+        startForegroundCompat(buildNotification(entry, loading = local == null, playing = false, pausedNow = false))
+        publishState(isLoading = local == null, isPlaying = false, title = entry.title, videoUrl = entry.videoUrl)
+        updateMetadata(entry, 0)
+
+        if (local != null) {
+            val mediaItem = MediaItem.fromUri(local.absolutePath)
+                .buildUpon()
+                .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
+                    .setTitle(entry.title)
+                    .setArtist(entry.uploader)
+                    .build())
+                .build()
+            exoPlayer?.setMediaItem(mediaItem)
+            exoPlayer?.prepare()
+            exoPlayer?.playWhenReady = true
+            return
+        }
+
+        AudioPrefetcher.prioritize(appCtx, entry)
+        scope.launch {
+            var file = withTimeoutOrNull(FOREGROUND_TIMEOUT_MS) {
+                AudioPrefetcher.ensureCached(appCtx, entry, foreground = true)
+            }
+            if (file == null && currentGen == playGeneration && AudioPrefetcher.isRunning(entry.videoUrl)) {
+                file = withTimeoutOrNull(EXTENDED_WAIT_MS) {
+                    AudioPrefetcher.ensureCached(appCtx, entry, foreground = true)
+                }
+            }
+            if (currentGen != playGeneration) return@launch
+            val ready = file ?: AudioCache.existing(appCtx, entry)
+            if (ready == null) {
+                publishError("Gagal mengunduh audio")
+                stopSelf()
+                return@launch
+            }
+            val refreshed = PlaylistStore.entries(appCtx).firstOrNull { it.videoUrl == entry.videoUrl } ?: entry
+            val mediaItem = MediaItem.fromUri(ready.absolutePath)
+                .buildUpon()
+                .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
+                    .setTitle(refreshed.title)
+                    .setArtist(refreshed.uploader)
+                    .build())
+                .build()
+            withContext(Dispatchers.Main) {
+                if (currentGen == playGeneration) {
+                    exoPlayer?.setMediaItem(mediaItem)
+                    exoPlayer?.prepare()
+                    exoPlayer?.playWhenReady = true
+                }
+            }
+        }
+    }
+
+    private fun stopPlayback() {
+        currentGen = ++playGeneration
+        exoPlayer?.stop()
+        exoPlayer?.clearMediaItems()
+        paused = false
+        PlaybackStateHolder.state.value = PlaybackUiState()
+        PlaybackStateHolder.progress.value = PlaybackProgress(0, 0)
+        updatePlaybackState(PlaybackState.STATE_STOPPED, 0L, 0f)
+        stopForegroundCompat()
+    }
+
+    private fun startTicker() {
+        if (tickerRunning) return
+        tickerRunning = true
+        tickerHandler.post(tickerRunnable)
+    }
+
+    private fun positionDuration(player: ExoPlayer): Pair<Int, Int> {
+        val pos = player.currentPosition.coerceAtLeast(0).toInt()
+        val dur = player.duration.coerceAtLeast(0).toInt()
+        return pos to dur
+    }
+
+    private fun publishState(
+        isLoading: Boolean,
+        isPlaying: Boolean,
+        title: String = "",
+        videoUrl: String? = null,
+        isPaused: Boolean = false
+    ) {
+        val entry = PlaylistStore.current(applicationContext)
+        val uploader = entry?.uploader.orEmpty()
+        PlaybackStateHolder.state.value = PlaybackUiState(
+            isLoading = isLoading,
+            isPlaying = isPlaying,
+            isPaused = isPaused,
+            title = title.ifBlank { "Audio" },
+            videoUrl = videoUrl,
+            uploader = uploader
+        )
+    }
+
+    private fun publishError(message: String) {
+        PlaybackStateHolder.state.value = PlaybackUiState(error = message)
+    }
+
+    private fun updateMetadata(entry: PlaylistEntry, durationMs: Int) {
+        mediaSession?.setMetadata(
+            android.media.MediaMetadata.Builder()
+                .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, entry.title.ifBlank { "Audio" })
+                .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, entry.uploader.ifBlank { "YouTube" })
+                .putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, durationMs.toLong())
+                .build()
+        )
+    }
+
+    private fun updatePlaybackState(state: Int, positionMs: Long, speed: Float) {
+        val actions = PlaybackState.ACTION_PLAY or
+            PlaybackState.ACTION_PAUSE or
+            PlaybackState.ACTION_PLAY_PAUSE or
+            PlaybackState.ACTION_SKIP_TO_NEXT or
+            PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+            PlaybackState.ACTION_SEEK_TO or
+            PlaybackState.ACTION_STOP
+        val ps = PlaybackState.Builder()
+            .setActions(actions)
+            .setState(state, positionMs.coerceAtLeast(0L), speed)
+            .build()
+        mediaSession?.setPlaybackState(ps)
+    }
+
+    private fun buildNotification(entry: PlaylistEntry, loading: Boolean, playing: Boolean, pausedNow: Boolean): Notification {
+        val builder = Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(entry.title.ifBlank { "Audio" }.take(80))
+            .setContentText(entry.uploader.ifBlank { if (loading) "Memuat..." else "" })
+            .setOnlyAlertOnce(true)
+            .setOngoing(playing || loading)
+            .setShowWhen(false)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setContentIntent(mainPendingIntent())
+
+        for (action in PlaybackNotificationActions.transport(playing)) {
+            builder.addAction(
+                Notification.Action.Builder(
+                    android.graphics.drawable.Icon.createWithResource(this, action.iconRes),
+                    action.title,
+                    actionPending(action.action)
+                ).build()
+            )
+        }
+        mediaSession?.let { session ->
+            builder.setStyle(
+                Notification.MediaStyle()
+                    .setMediaSession(session.sessionToken)
+                    .setShowActionsInCompactView(0, 1, 2)
+            )
+        }
+        return builder.build()
+    }
+
+    private fun startForegroundCompat(notification: Notification) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(FOREGROUND_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            } else {
+                startForeground(FOREGROUND_ID, notification)
+            }
+        } catch (_: Exception) {
+            try { startForeground(FOREGROUND_ID, notification) } catch (_: Exception) {}
+        }
+    }
+
+    private fun stopForegroundCompat() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
+    }
+
+    private fun actionPending(action: String): PendingIntent {
+        val intent = Intent(this, ExoPlaybackService::class.java).apply { this.action = action }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+        return PendingIntent.getService(this, action.hashCode(), intent, flags)
+    }
+
+    private fun mainPendingIntent(): PendingIntent {
+        val intent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        } ?: Intent()
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+        return PendingIntent.getActivity(this, 7001, intent, flags)
+    }
+
+    private fun ensureChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val ch = NotificationChannel(CHANNEL_ID, "Pemutar Audio", NotificationManager.IMPORTANCE_LOW)
+            ch.description = "Streaming audio di background"
+            nm.createNotificationChannel(ch)
+        }
+    }
+}
