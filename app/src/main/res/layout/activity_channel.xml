@@ -80,7 +80,7 @@
         android:padding="16dp"
         android:gravity="center"
         android:textColor="#9AA3B2"
-        android:text="Memuat video channel..."
+        android:text=""
         android:visibility="gone" />
 
     <androidx.recyclerview.widget.RecyclerView

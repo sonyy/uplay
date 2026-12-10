@@ -182,9 +182,10 @@ object AudioPrefetcher {
     private suspend fun downloadToCache(app: Context, original: PlaylistEntry): File? {
         var entry = PlaylistStore.entries(app).firstOrNull { it.videoUrl == original.videoUrl } ?: original
 
-        // A persisted URL is reused only if it is known to be the original-language track;
-        // otherwise re-resolve so a previously cached dub does not stick for this entry.
-        val shouldReResolve = entry.streamUrl.isNullOrBlank() || entry.trackType != "ORIGINAL"
+        // Re-resolve only if we don't have a streamUrl yet (first play) OR if we know the
+        // cached track is explicitly NOT original (dub/descriptive/secondary).
+        // If trackType is null (unknown), don't re-resolve - trust the existing streamUrl.
+        val shouldReResolve = entry.streamUrl.isNullOrBlank() || (entry.trackType != null && entry.trackType != "ORIGINAL")
         if (shouldReResolve) {
             val chosen = resolvePreferred(entry.videoUrl)
             val chosenUrl = chosen?.url

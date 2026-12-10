@@ -5,82 +5,49 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:background="#181A20"
-    android:paddingStart="16dp"
-    android:paddingEnd="16dp"
-    android:paddingTop="4dp"
-    android:paddingBottom="6dp"
+    android:paddingStart="12dp"
+    android:paddingEnd="12dp"
+    android:paddingTop="2dp"
+    android:paddingBottom="2dp"
     android:elevation="8dp">
-
-    <TextView
-        android:id="@+id/tvPlayerTitle"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Belum ada yang diputar"
-        android:textColor="#FFFFFF"
-        android:textSize="13sp"
-        android:textStyle="bold"
-        android:maxLines="1"
-        android:ellipsize="end" />
-
-    <TextView
-        android:id="@+id/tvPlayerUploader"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text=""
-        android:textColor="#8A93A3"
-        android:textSize="10sp"
-        android:maxLines="1"
-        android:ellipsize="end" />
-
-    <SeekBar
-        android:id="@+id/playerSeek"
-        android:layout_width="match_parent"
-        android:layout_height="28dp"
-        android:layout_marginTop="2dp"
-        android:max="0"
-        android:progress="0"
-        android:paddingTop="0dp"
-        android:paddingBottom="0dp"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
 
-        <TextView
-            android:id="@+id/tvPlayerPosition"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="0:00"
-            android:textColor="#8A93A3"
-            android:textSize="10sp" />
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/tvPlayerDuration"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="0:00"
-            android:textColor="#8A93A3"
-            android:textSize="10sp" />
-    </LinearLayout>
+            <TextView
+                android:id="@+id/tvPlayerTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Belum ada yang diputar"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:maxLines="1"
+                android:ellipsize="end" />
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:orientation="horizontal"
-        android:gravity="center"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp">
+            <TextView
+                android:id="@+id/tvPlayerUploader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#8A93A3"
+                android:textSize="10sp"
+                android:maxLines="1"
+                android:ellipsize="end" />
+        </LinearLayout>
 
         <ImageButton
             android:id="@+id/btnPlayerPrev"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@android:drawable/ic_media_previous"
             android:contentDescription="Sebelumnya"
@@ -90,9 +57,8 @@
 
         <ImageButton
             android:id="@+id/btnPlayerPlayPause"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_weight="1"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@android:drawable/ic_media_play"
             android:contentDescription="Putar"
@@ -102,14 +68,46 @@
 
         <ImageButton
             android:id="@+id/btnPlayerNext"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@android:drawable/ic_media_next"
             android:contentDescription="Berikutnya"
             android:scaleType="fitCenter"
             android:padding="8dp"
             app:tint="#FFFFFF" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/tvPlayerPosition"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="0:00"
+            android:textColor="#8A93A3"
+            android:textSize="10sp" />
+
+        <SeekBar
+            android:id="@+id/playerSeek"
+            android:layout_width="0dp"
+            android:layout_height="24dp"
+            android:layout_weight="1"
+            android:max="0"
+            android:progress="0"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp" />
+
+        <TextView
+            android:id="@+id/tvPlayerDuration"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="0:00"
+            android:textColor="#8A93A3"
+            android:textSize="10sp" />
     </LinearLayout>
 </LinearLayout>
