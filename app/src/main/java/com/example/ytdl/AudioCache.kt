@@ -1,10 +1,12 @@
 package com.example.ytdl
 
 import android.content.Context
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 object AudioCache {
@@ -17,6 +19,8 @@ object AudioCache {
             .readTimeout(60, TimeUnit.SECONDS)
             .build()
     }
+
+    private val calls = ConcurrentHashMap<String, Call>()
 
     fun dir(context: Context): File {
         val d = File(context.filesDir, DIR)
@@ -43,18 +47,24 @@ object AudioCache {
 
     fun isCached(context: Context, entry: PlaylistEntry): Boolean = existing(context, entry) != null
 
+    fun cancel(videoUrl: String) {
+        calls.remove(videoUrl)?.cancel()
+    }
+
     fun download(context: Context, videoUrl: String, streamUrl: String, formatSuffix: String?): File? {
         val target = fileFor(context, videoUrl, formatSuffix)
         if (target.exists() && target.length() > 0) return target
         val tmp = File(target.parentFile, target.name + ".part")
         tmp.delete()
+        val req = Request.Builder()
+            .url(streamUrl)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "*/*")
+            .build()
+        val call = client.newCall(req)
+        calls[videoUrl] = call
         return try {
-            val req = Request.Builder()
-                .url(streamUrl)
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "*/*")
-                .build()
-            client.newCall(req).execute().use { resp ->
+            call.execute().use { resp ->
                 if (!resp.isSuccessful) {
                     tmp.delete()
                     return null
@@ -77,6 +87,8 @@ object AudioCache {
         } catch (e: Exception) {
             tmp.delete()
             null
+        } finally {
+            calls.remove(videoUrl, call)
         }
     }
 

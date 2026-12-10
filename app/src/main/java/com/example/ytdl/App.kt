@@ -1,11 +1,27 @@
 package com.example.ytdl
 
 import android.app.Application
+import android.content.Context
+import com.example.ytdl.download.HistoryStore
 import com.example.ytdl.extractor.Extractor
 
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Extractor.init(this)
+        clearInitialHistoryOnce()
+    }
+
+    private fun clearInitialHistoryOnce() {
+        val prefs = getSharedPreferences(MISC_PREF, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_INITIAL_HISTORY_CLEARED, false)) return
+        HistoryStore.clearSearch(this)
+        HistoryStore.clearDownloads(this)
+        prefs.edit().putBoolean(KEY_INITIAL_HISTORY_CLEARED, true).apply()
+    }
+
+    private companion object {
+        const val MISC_PREF = "ytdl_misc"
+        const val KEY_INITIAL_HISTORY_CLEARED = "initial_history_cleared_v1"
     }
 }

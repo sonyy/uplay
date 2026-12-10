@@ -25,7 +25,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.IOException
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class NotificationAction(val iconRes: Int, val title: String?, val action: String)
 
@@ -50,6 +50,8 @@ class PlaybackService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var player: MediaPlayer? = null
     private var resolveJob: Job? = null
+    // Monotonic token: only the latest play request may start playback or publish errors.
+    @Volatile private var playGeneration = 0L
     private var mediaSession: MediaSession? = null
     @Volatile private var paused = false
     private val tickerHandler = Handler(Looper.getMainLooper())
@@ -133,6 +135,11 @@ class PlaybackService : Service() {
 
     private fun playIndex(index: Int) {
         val appCtx = applicationContext
+        val gen = ++playGeneration
+        resolveJob?.cancel()
+        resolveJob = null
+        releasePlayer()
+
         PlaylistStore.load(appCtx)
         val list = PlaylistStore.entries(appCtx)
         if (list.isEmpty() || index !in list.indices) {
@@ -153,72 +160,90 @@ class PlaybackService : Service() {
         updatePlaybackState(PlaybackState.STATE_BUFFERING, 0L, 0f)
 
         if (local != null) {
-            startStreaming(entry, local.absolutePath)
+            startStreaming(entry, local.absolutePath, gen)
             return
         }
 
-        resolveJob?.cancel()
+        AudioPrefetcher.prioritize(appCtx, entry)
         resolveJob = scope.launch {
-            val file = AudioPrefetcher.ensureCached(appCtx, entry)
-            if (file == null) {
+            val file = withTimeoutOrNull(FOREGROUND_TIMEOUT_MS) {
+                AudioPrefetcher.ensureCached(appCtx, entry, foreground = true)
+            }
+            if (gen != playGeneration) return@launch
+            val ready = file ?: AudioCache.existing(appCtx, entry)
+            if (ready == null) {
                 publishError("Gagal mengunduh audio")
                 stopSelf()
                 return@launch
             }
             val refreshed = PlaylistStore.entries(appCtx).firstOrNull { it.videoUrl == entry.videoUrl } ?: entry
-            val localFile = file
-            withContext(Dispatchers.Main) { startStreaming(refreshed, localFile.absolutePath) }
+            val localFile = ready
+            withContext(Dispatchers.Main) {
+                if (gen == playGeneration) startStreaming(refreshed, localFile.absolutePath, gen)
+            }
         }
     }
 
-    private fun startStreaming(entry: PlaylistEntry, source: String) {
+    private fun startStreaming(entry: PlaylistEntry, source: String, gen: Long) {
+        if (gen != playGeneration) return
         releasePlayer()
-        val mp = MediaPlayer().apply {
-            setAudioAttributes(
+        val mp = MediaPlayer()
+        try {
+            mp.setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build()
             )
-            try {
-                setDataSource(source)
-            } catch (e: IOException) {
+            mp.setDataSource(source)
+        } catch (e: Exception) {
+            runCatching { mp.release() }
+            if (gen == playGeneration) {
                 publishError("Gagal memuat audio")
                 stopSelf()
-                return
             }
-            setOnPreparedListener {
-                paused = false
-                currentEntry = entry
-                it.start()
-                startTicker()
-                publishState(isLoading = false, isPlaying = true, title = entry.title, videoUrl = entry.videoUrl)
-                startForegroundCompat(buildNotification(entry, loading = false, playing = true, pausedNow = false))
-                updateMetadata(entry, it.duration.coerceAtLeast(0))
-                updatePlaybackState(PlaybackState.STATE_PLAYING, it.currentPosition.toLong(), 1f)
+            return
+        }
+        mp.setOnPreparedListener { p ->
+            if (gen != playGeneration) {
+                if (player === p) player = null
+                runCatching { p.release() }
+                return@setOnPreparedListener
             }
-            setOnErrorListener { _, what, extra ->
-                publishError("Tidak bisa memutar audio ($what/$extra)")
+            currentEntry = entry
+            if (paused) {
+                publishState(isLoading = false, isPlaying = false, title = entry.title, videoUrl = entry.videoUrl, isPaused = true)
+                startForegroundCompat(buildNotification(entry, loading = false, playing = false, pausedNow = true))
+                updatePlaybackState(PlaybackState.STATE_PAUSED, 0L, 0f)
+                return@setOnPreparedListener
+            }
+            runCatching { p.start() }
+            startTicker()
+            publishState(isLoading = false, isPlaying = true, title = entry.title, videoUrl = entry.videoUrl)
+            startForegroundCompat(buildNotification(entry, loading = false, playing = true, pausedNow = false))
+            updateMetadata(entry, runCatching { p.duration.coerceAtLeast(0) }.getOrDefault(0))
+            updatePlaybackState(PlaybackState.STATE_PLAYING, 0L, 1f)
+        }
+        mp.setOnErrorListener { p, what, extra ->
+            if (gen != playGeneration) {
+                if (player === p) player = null
+                runCatching { p.release() }
+                return@setOnErrorListener true
+            }
+            publishError("Tidak bisa memutar audio ($what/$extra)")
+            if (player === p) releasePlayer()
+            stopSelf()
+            true
+        }
+        mp.setOnCompletionListener { p ->
+            if (gen != playGeneration) return@setOnCompletionListener
+            val next = PlaylistStore.nextIndex(applicationContext)
+            if (PlaylistStore.entries(applicationContext).size > 1 && next >= 0) {
+                playIndex(next)
+            } else {
+                publishState(isLoading = false, isPlaying = false, title = entry.title, videoUrl = entry.videoUrl)
                 releasePlayer()
-                stopSelf()
-                true
-            }
-            setOnCompletionListener {
-                val next = PlaylistStore.nextIndex(applicationContext)
-                if (PlaylistStore.entries(applicationContext).size > 1 && next >= 0) {
-                    playIndex(next)
-                } else {
-                    // single-track queue: stop foreground, keep history
-                    publishState(isLoading = false, isPlaying = false, title = entry.title, videoUrl = entry.videoUrl)
-                    releasePlayer()
-                    stopForegroundCompat()
-                    stopSelf()
-                }
-            }
-            try {
-                prepareAsync()
-            } catch (e: Exception) {
-                publishError("Gagal memuat audio")
+                stopForegroundCompat()
                 stopSelf()
             }
         }
@@ -226,6 +251,15 @@ class PlaybackService : Service() {
         publishState(isLoading = true, isPlaying = false, title = entry.title, videoUrl = entry.videoUrl)
         updateMetadata(entry, 0)
         updatePlaybackState(PlaybackState.STATE_BUFFERING, 0L, 0f)
+        try {
+            mp.prepareAsync()
+        } catch (e: Exception) {
+            if (player === mp) releasePlayer()
+            if (gen == playGeneration) {
+                publishError("Gagal memuat audio")
+                stopSelf()
+            }
+        }
     }
 
     private fun seekToPosition(positionMs: Int) {
@@ -277,6 +311,7 @@ class PlaybackService : Service() {
         if (mp != null) {
             try {
                 mp.start()
+                startTicker()
                 paused = false
                 val entry = PlaylistStore.current(applicationContext)
                 if (entry != null) {
@@ -293,7 +328,9 @@ class PlaybackService : Service() {
     }
 
     private fun stopPlayback() {
+        playGeneration++
         resolveJob?.cancel()
+        resolveJob = null
         releasePlayer()
         paused = false
         currentEntry = null
@@ -442,6 +479,7 @@ class PlaybackService : Service() {
         private const val CHANNEL_ID = "playback"
         private const val FOREGROUND_ID = 2001
         private const val TICK_MS = 500L
+        private const val FOREGROUND_TIMEOUT_MS = 150_000L
 
         fun playNow(context: Context, entry: PlaylistEntry) {
             AudioStreamPlayerFacade.playNow(context, entry)
