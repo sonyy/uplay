@@ -93,7 +93,7 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this@MainActivity, st.error, Toast.LENGTH_LONG).show()
                     }
                     st.isLoading -> binding.statusText.text = "Memuat audio..."
-                    st.isPlaying -> binding.statusText.text = "Memutar: ${st.title.take(60)}"
+                    st.isPlaying -> { /* judul ada di player panel bawah */ }
                 }
                 adapter.refreshPlayingIcons()
                 binding.playerPanel.bind(st)
@@ -385,14 +385,6 @@ class MainActivity : AppCompatActivity() {
         startActivity(Intent(this, DownloadHistoryActivity::class.java))
     }
 
-    private fun maybeAskNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= 33) {
-            val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 100)
-            }
-        }
-    }
 
     private fun resumeIncompleteDownloads() {
         val tasks = HistoryStore.getDownloads(this)

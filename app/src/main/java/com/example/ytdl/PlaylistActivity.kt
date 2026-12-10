@@ -116,7 +116,7 @@ class PlaylistActivity : AppCompatActivity() {
         }
         suppressSpinner = false
 
-        binding.btnDeletePlaylist.visibility = if (selectedPlaylistId == PlaylistStore.MAIN_ID) View.GONE else View.VISIBLE
+        binding.btnDeletePlaylist.visibility = View.VISIBLE
         binding.btnRenamePlaylist.contentDescription = if (selectedPlaylistId == PlaylistStore.MAIN_ID) "Rename / simpan sebagai playlist baru" else "Rename playlist"
         renderPlaylist()
     }
@@ -248,10 +248,9 @@ class PlaylistActivity : AppCompatActivity() {
 
     private fun confirmDeletePlaylist() {
         val playlist = currentPlaylist()
-        if (playlist.id == PlaylistStore.MAIN_ID) return
         AlertDialog.Builder(this)
             .setTitle("Hapus playlist?")
-            .setMessage("Playlist \"${playlist.name}\" akan dihapus. File audio tidak dihapus.")
+            .setMessage("Playlist \"${playlist.name}\" akan dihapus. File audio cache tetap ada.")
             .setPositiveButton("Hapus") { _, _ ->
                 PlaylistStore.deletePlaylist(this, playlist.id)
                 selectedPlaylistId = PlaylistStore.MAIN_ID
@@ -406,7 +405,6 @@ class PlaylistAdapter(
     }
 
     inner class VH(view: View) : RecyclerView.ViewHolder(view) {
-        val tvNumber: TextView = view.findViewById(R.id.tvNumber)
         val tvTitle: TextView = view.findViewById(R.id.tvTitle)
         val tvUploader: TextView = view.findViewById(R.id.tvUploader)
         val progressBar: ProgressBar = view.findViewById(R.id.progressBar)
@@ -434,7 +432,6 @@ class PlaylistAdapter(
         }
         val activelyPlaying = isCurrent && (st.isPlaying || st.isLoading)
 
-        holder.tvNumber.text = (position + 1).toString()
         holder.tvTitle.text = entry.title.ifBlank { entry.videoUrl }
         holder.tvUploader.text = entry.uploader
         holder.tvTitle.setTextColor(

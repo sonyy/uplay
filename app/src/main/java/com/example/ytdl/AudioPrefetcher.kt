@@ -179,6 +179,20 @@ object AudioPrefetcher {
         return null
     }
 
+    // Resolve a playable stream URL for ExoPlayer progressive streaming.
+    // Returns existing cached streamUrl if present and trusted, otherwise resolves fresh.
+    fun resolveUrlForStreaming(app: Context, entry: PlaylistEntry): String? {
+        var e = PlaylistStore.entries(app).firstOrNull { it.videoUrl == entry.videoUrl } ?: entry
+        if (!e.streamUrl.isNullOrBlank()) {
+            val needsRefresh = e.trackType != null && e.trackType != "ORIGINAL"
+            if (!needsRefresh) return e.streamUrl
+        }
+        val chosen = resolvePreferred(e.videoUrl) ?: return e.streamUrl
+        val url = chosen.url ?: return e.streamUrl
+        PlaylistStore.updateStreamUrl(app, e.videoUrl, url, chosen.locale, chosen.trackType, chosen.formatSuffix)
+        return url
+    }
+
     private suspend fun downloadToCache(app: Context, original: PlaylistEntry): File? {
         var entry = PlaylistStore.entries(app).firstOrNull { it.videoUrl == original.videoUrl } ?: original
 

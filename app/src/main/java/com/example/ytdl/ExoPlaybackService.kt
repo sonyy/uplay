@@ -277,7 +277,37 @@ class ExoPlaybackService : Service() {
         }
 
         AudioPrefetcher.prioritize(appCtx, entry)
+        // Streaming path: play from URL immediately (progressive), download to cache in parallel.
         scope.launch {
+            val streamUrl = withTimeoutOrNull(30_000L) {
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    AudioPrefetcher.resolveUrlForStreaming(appCtx, entry)
+                }
+            }
+            if (currentGen != playGeneration) return@launch
+            // Refresh entry after possible resolve (streamUrl may have been updated)
+            val refreshedEntry = PlaylistStore.entries(appCtx).firstOrNull { it.videoUrl == entry.videoUrl } ?: entry
+            val uriToPlay = streamUrl ?: refreshedEntry.streamUrl
+            if (!uriToPlay.isNullOrBlank()) {
+                val mediaItem = MediaItem.fromUri(uriToPlay)
+                    .buildUpon()
+                    .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
+                        .setTitle(refreshedEntry.title)
+                        .setArtist(refreshedEntry.uploader)
+                        .build())
+                    .build()
+                withContext(Dispatchers.Main) {
+                    if (currentGen == playGeneration) {
+                        exoPlayer?.setMediaItem(mediaItem)
+                        exoPlayer?.prepare()
+                        exoPlayer?.playWhenReady = true
+                    }
+                }
+                // Cache in background without blocking playback
+                scope.launch { runCatching { AudioPrefetcher.ensureCached(appCtx, refreshedEntry, foreground = false) } }
+                return@launch
+            }
+            // Fallback: download fully then play local file
             var file = withTimeoutOrNull(FOREGROUND_TIMEOUT_MS) {
                 AudioPrefetcher.ensureCached(appCtx, entry, foreground = true)
             }

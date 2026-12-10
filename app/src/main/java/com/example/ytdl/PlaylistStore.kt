@@ -316,8 +316,10 @@ object PlaylistStore {
         val safeName = newName.ifBlank { return@synchronized false }
         if (playlistId == MAIN_ID) {
             val archived = NamedPlaylist(UUID.randomUUID().toString(), safeName, main.entries)
-            others.add(0, archived)
-            persist(context, NamedPlaylist(MAIN_ID, MAIN_DEFAULT_NAME, emptyList()), -1, others)
+            val keptOthers = others.filter { it.id != main.id }.toMutableList()
+            val newMain = NamedPlaylist(MAIN_ID, MAIN_DEFAULT_NAME, emptyList())
+            keptOthers.add(0, archived)
+            persist(context, newMain, -1, keptOthers)
             return@synchronized true
         }
         val idx = others.indexOfFirst { it.id == playlistId }
@@ -328,7 +330,10 @@ object PlaylistStore {
     }
 
     fun deletePlaylist(context: Context, playlistId: String): Boolean = synchronized(lock) {
-        if (playlistId == MAIN_ID) return@synchronized false
+        if (playlistId == MAIN_ID) {
+            clear(context)
+            return true
+        }
         val (main, current, others) = loadLocked(context)
         val removed = others.removeAll { it.id == playlistId }
         if (removed) persist(context, main, current, others)
