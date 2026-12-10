@@ -1,0 +1,231 @@
+package com.example.ytdl
+
+import android.content.ContentValues
+import android.content.Context
+import android.content.SharedPreferences
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.DocumentsContract
+import com.example.ytdl.download.SaveFolder
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+
+/**
+ * Decodes an audio file (m4a/webm/opus/aac) using Android MediaCodec
+ * and encodes to MP3 using jump3r (pure Java LAME port). No external services.
+ */
+object AudioToMp3Converter {
+
+    data class Progress(val percent: Int, val message: String)
+
+    fun convertToMp3(
+        context: Context,
+        inputFile: File,
+        outputDisplayName: String,
+        bitrateKbps: Int = 192,
+        onProgress: (Progress) -> Unit
+    ): File {
+        onProgress(Progress(1, "Menyiapkan decoder..."))
+
+        val extractor = MediaExtractor()
+        extractor.setDataSource(inputFile.absolutePath)
+
+        var audioTrackIndex = -1
+        var format: MediaFormat? = null
+        for (i in 0 until extractor.trackCount) {
+            val f = extractor.getTrackFormat(i)
+            val mime = f.getString(MediaFormat.KEY_MIME) ?: ""
+            if (mime.startsWith("audio/")) {
+                audioTrackIndex = i
+                format = f
+                break
+            }
+        }
+        if (audioTrackIndex < 0 || format == null) {
+            extractor.release()
+            throw IllegalArgumentException("Tidak ada audio track dalam file")
+        }
+
+        extractor.selectTrack(audioTrackIndex)
+        val mime = format.getString(MediaFormat.KEY_MIME)!!
+        val sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        val channels = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else 2
+        val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else -1L
+
+        val codec = MediaCodec.createDecoderByType(mime)
+        codec.configure(format, null, null, 0)
+        codec.start()
+
+        val safeBase = outputDisplayName.replace(Regex("[^a-zA-Z0-9._\\- ]"), "_").trim().take(80).ifBlank { "audio" }
+        val tmpOut = File(context.cacheDir, "$safeBase.tmp.mp3")
+        if (tmpOut.exists()) tmpOut.delete()
+        val mp3Out = BufferedOutputStream(FileOutputStream(tmpOut), 256 * 1024)
+
+        val encoder = JavaLameBridge(channels, sampleRate, bitrateKbps)
+
+        val bufferInfo = MediaCodec.BufferInfo()
+        var sawInputEOS = false
+        var sawOutputEOS = false
+
+        try {
+            while (!sawOutputEOS) {
+                if (!sawInputEOS) {
+                    val inputBufIndex = codec.dequeueInputBuffer(10_000)
+                    if (inputBufIndex >= 0) {
+                        val inputBuf = codec.getInputBuffer(inputBufIndex)!!
+                        val sampleSize = extractor.readSampleData(inputBuf, 0)
+                        if (sampleSize < 0) {
+                            codec.queueInputBuffer(inputBufIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            sawInputEOS = true
+                        } else {
+                            val presentationTimeUs = extractor.sampleTime
+                            codec.queueInputBuffer(inputBufIndex, 0, sampleSize, presentationTimeUs, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+
+                val outputBufIndex = codec.dequeueOutputBuffer(bufferInfo, 10_000)
+                when {
+                    outputBufIndex >= 0 -> {
+                        val outBuf = codec.getOutputBuffer(outputBufIndex)
+                        if (bufferInfo.size > 0 && outBuf != null) {
+                            outBuf.position(bufferInfo.offset)
+                            outBuf.limit(bufferInfo.offset + bufferInfo.size)
+                            val chunk = java.nio.ByteBuffer.allocateDirect(outBuf.remaining())
+                            chunk.put(outBuf)
+                            chunk.flip()
+
+                            val mp3Bytes = encoder.encodePcm(chunk)
+                            if (mp3Bytes.isNotEmpty()) mp3Out.write(mp3Bytes)
+
+                            if (durationUs > 0) {
+                                val pct = ((bufferInfo.presentationTimeUs * 100) / durationUs).toInt().coerceIn(1, 99)
+                                onProgress(Progress(pct, "Mengonversi ke MP3... $pct%"))
+                            }
+                        }
+                        codec.releaseOutputBuffer(outputBufIndex, false)
+                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            sawOutputEOS = true
+                        }
+                    }
+                    outputBufIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        // continue
+                    }
+                    outputBufIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                        // no output yet
+                    }
+                }
+            }
+
+            val tail = encoder.flush()
+            if (tail.isNotEmpty()) mp3Out.write(tail)
+            mp3Out.flush()
+        } finally {
+            try { mp3Out.close() } catch (_: Exception) {}
+            try { codec.stop() } catch (_: Exception) {}
+            try { codec.release() } catch (_: Exception) {}
+            try { extractor.release() } catch (_: Exception) {}
+        }
+
+        onProgress(Progress(99, "Menyimpan ke Downloads..."))
+        val saved = saveToDownloads(context, tmpOut, safeBase)
+        try { tmpOut.delete() } catch (_: Exception) {}
+        onProgress(Progress(100, "Selesai"))
+        return saved
+    }
+
+    private fun saveToDownloads(context: Context, src: File, displayBase: String): File {
+        if (!src.exists() || src.length() <= 0L) {
+            throw IllegalStateException("File MP3 sementara kosong")
+        }
+        val safeName = if (displayBase.endsWith(".mp3", true)) displayBase else "$displayBase.mp3"
+        return SaveFolder.write(context, src, safeName, "audio/mpeg")
+    }
+
+    private fun resolveDisplayName(resolver: android.content.ContentResolver, uri: android.net.Uri): String? {
+        resolver.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { c ->
+            val idx = c.getColumnIndex(MediaStore.Downloads.DISPLAY_NAME)
+            if (c.moveToFirst() && idx >= 0) return c.getString(idx)
+        }
+        return null
+    }
+
+    private fun uniqueFile(dir: File, name: String): File {
+        var candidate = File(dir, name)
+        if (!candidate.exists()) return candidate
+        val dot = name.lastIndexOf('.')
+        val base = if (dot > 0) name.substring(0, dot) else name
+        val ext = if (dot > 0) name.substring(dot) else ""
+        var i = 1
+        while (candidate.exists()) {
+            candidate = File(dir, "$base ($i)$ext")
+            i++
+        }
+        return candidate
+    }
+}
+
+/**
+ * Minimal bridge around jump3r LameEncoder.
+ * jump3r LameEncoder API (byte-oriented):
+ *   constructor(AudioFormat, bitrateKbps, channelMode, quality, vbr)
+ *   encodeBuffer(byte[] pcm, int offset, int length, byte[] mp3Out): Int
+ *   encodeFinish(byte[] mp3Out): Int
+ *   close()
+ */
+class JavaLameBridge(channels: Int, sampleRate: Int, bitrateKbps: Int) {
+    private val encoder: de.sciss.jump3r.lowlevel.LameEncoder
+    private val mp3Buffer: ByteArray
+
+    init {
+        val audioFormat = javax.sound.sampled.AudioFormat(
+            sampleRate.toFloat(),
+            16,
+            channels,
+            true,
+            false // little endian PCM from Android decoder
+        )
+        encoder = de.sciss.jump3r.lowlevel.LameEncoder(
+            audioFormat,
+            bitrateKbps,
+            de.sciss.jump3r.lowlevel.LameEncoder.CHANNEL_MODE_AUTO,
+            de.sciss.jump3r.lowlevel.LameEncoder.QUALITY_HIGHEST,
+            false
+        )
+        val bufSize = try { encoder.getPCMBufferSize() } catch (_: Throwable) { 8192 }
+        mp3Buffer = ByteArray((bufSize.coerceAtLeast(8192)) * 2 + 7200)
+    }
+
+    fun encodePcm(pcmBytes: ByteArray): ByteArray {
+        if (pcmBytes.isEmpty()) return ByteArray(0)
+        val outLen = encoder.encodeBuffer(pcmBytes, 0, pcmBytes.size, mp3Buffer)
+        return if (outLen > 0) mp3Buffer.copyOf(outLen) else ByteArray(0)
+    }
+
+    fun encodePcm(chunk: java.nio.ByteBuffer): ByteArray {
+        if (chunk.remaining() <= 0) return ByteArray(0)
+        val bytes = ByteArray(chunk.remaining())
+        chunk.get(bytes)
+        val outLen = encoder.encodeBuffer(bytes, 0, bytes.size, mp3Buffer)
+        return if (outLen > 0) mp3Buffer.copyOf(outLen) else ByteArray(0)
+    }
+
+    fun flush(): ByteArray {
+        return try {
+            val outLen = encoder.encodeFinish(mp3Buffer)
+            if (outLen > 0) mp3Buffer.copyOf(outLen) else ByteArray(0)
+        } catch (_: Throwable) {
+            ByteArray(0)
+        } finally {
+            try { encoder.close() } catch (_: Throwable) {}
+        }
+    }
+}

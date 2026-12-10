@@ -1,0 +1,227 @@
+package com.example.ytdl.download
+
+import android.content.ContentResolver
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.documentfile.provider.DocumentFile
+import com.example.ytdl.SettingsActivity
+import java.io.File
+import java.io.FileInputStream
+import java.io.IOException
+
+// Writes finished files into user-chosen folder (SAF tree URI) exactly as picked.
+// Folder can be anywhere (e.g. /Music, /Download/music/YTDL) — never re-rooted under Download.
+object SaveFolder {
+
+    fun write(
+        context: Context,
+        src: File,
+        displayName: String,
+        mimeType: String
+    ): File {
+        val treeUri: Uri? = SettingsActivity.getSavePathUri(context)
+        if (treeUri != null) {
+            try {
+                return writeViaSaf(context, treeUri, src, displayName, mimeType)
+            } catch (e: Exception) {
+                // fall through to MediaStore defaults if grant expired / non-primary volume
+                android.util.Log.w("SaveFolder", "SAF write gagal, fallback MediaStore: ${e.message}")
+            }
+        }
+        return MediaStoreSaver.writeDefault(context, src, displayName, mimeType)
+    }
+
+    private fun writeViaSaf(
+        context: Context,
+        treeUri: Uri,
+        src: File,
+        displayName: String,
+        mimeType: String
+    ): File {
+        val resolver: ContentResolver = context.contentResolver
+        val root = DocumentFile.fromTreeUri(context, treeUri)
+            ?: throw IOException("Folder pilihan tidak terbaca")
+        val safeName = sanitize(displayName)
+
+        // unique name: "name (1).ext" if exists
+        var candidate = safeName
+        var i = 1
+        while (root.findFile(candidate) != null && i < 5000) {
+            candidate = uniqueName(safeName, i)
+            i++
+        }
+        val created = root.createFile(mimeType, candidate)
+            ?: throw IOException("Gagal membuat file di folder pilihan")
+
+        resolver.openOutputStream(created.uri, "w")?.use { out ->
+            FileInputStream(src).use { inp ->
+                val copied = inp.copyTo(out)
+                if (copied <= 0L) throw IOException("Gagal menulis file (0 bytes)")
+            }
+            out.flush()
+        } ?: throw IOException("Output stream null")
+
+        return localFileForTree(context, treeUri, candidate)
+            ?: File("/storage/emulated/0/${relativePathOfTree(treeUri)}/$candidate")
+    }
+
+    // Best-effort physical File for a SAF-created file (for history "open file" action).
+    // Falls back to a constructed primary-storage path; the SAF uri contents are authoritative.
+    fun localFileForTree(context: Context, treeUri: Uri, fileName: String): File? {
+        val rel = relativePathOfTree(treeUri) ?: return null
+        val root = android.os.Environment.getExternalStorageDirectory()
+        val dir = if (rel.isBlank()) root else File(root, rel)
+        val f = File(dir, fileName)
+        return if (f.exists() && f.length() > 0L) f else f
+    }
+
+    // "Music/MyYTDL" for primary:Music/MyYTDL ; "" for primary root ; null for non-primary volumes.
+    fun relativePathOfTree(treeUri: Uri): String? {
+        return try {
+            val treeId = DocumentsContract.getTreeDocumentId(treeUri)
+            if (treeId.startsWith("primary:")) treeId.substringAfter("primary:").trim('/') else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    // RELATIVE_PATH value for MediaStore relative to storage root (no Download/ prefix).
+    // e.g. picked /Music -> "Music"; picked /Download/music/YTDL -> "Download/music/YTDL".
+    // Default (no custom folder) -> "Download/YTDL".
+    fun mediaStoreRelativePath(context: Context): String {
+        val uri = SettingsActivity.getSavePathUri(context)
+        if (uri != null) {
+            val rel = relativePathOfTree(uri)
+            if (!rel.isNullOrBlank()) return rel
+        }
+        val legacy = SettingsActivity.getSavePathForWrite(context)
+        if (legacy != null) {
+            val root = android.os.Environment.getExternalStorageDirectory().absolutePath
+            val p = legacy.absolutePath
+            if (p.startsWith(root)) {
+                val rel = p.substring(root.length).trim('/')
+                if (rel.isNotBlank()) return rel
+            }
+        }
+        return android.os.Environment.DIRECTORY_DOWNLOADS + "/YTDL"
+    }
+
+    private fun resolveDisplayNameFromUri(resolver: ContentResolver, uri: Uri): String? {
+        return try {
+            resolver.query(uri, arrayOf(android.provider.MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        } catch (_: Exception) { null }
+    }
+
+    private fun uniqueName(name: String, i: Int): String {
+        val dot = name.lastIndexOf('.')
+        return if (dot > 0) "${name.substring(0, dot)} ($i)${name.substring(dot)}" else "$name ($i)"
+    }
+
+    private fun sanitize(name: String): String {
+        val cleaned = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").replace(Regex("\\s+"), " ").trim()
+        val safe = cleaned.ifBlank { "download.bin" }
+        return if (safe.length > 120) {
+            val dot = safe.lastIndexOf('.')
+            if (dot > 0 && dot > safe.length - 12) {
+                val ext = safe.substring(dot)
+                safe.substring(0, (120 - ext.length).coerceAtLeast(1)) + ext
+            } else safe.substring(0, 120)
+        } else safe
+    }
+}
+
+// Default fallback when no custom folder (or SAF unavailable): MediaStore Downloads/YTDL.
+object MediaStoreSaver {
+
+    fun writeDefault(context: Context, src: File, displayName: String, mimeType: String): File {
+        if (!src.exists() || src.length() <= 0L) throw IOException("File sumber tidak valid (${src.length()} bytes)")
+        val safeName = sanitize(displayName)
+        val relPath = android.os.Environment.DIRECTORY_DOWNLOADS + "/YTDL"
+
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Downloads.DISPLAY_NAME, safeName)
+                put(android.provider.MediaStore.Downloads.MIME_TYPE, mimeType)
+                put(android.provider.MediaStore.Downloads.RELATIVE_PATH, relPath)
+                put(android.provider.MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IOException("Gagal membuat file di $relPath")
+            try {
+                val copied = resolver.openOutputStream(uri, "w").use { out ->
+                    val output = out ?: throw IOException("Output stream null")
+                    src.inputStream().use { inp -> inp.copyTo(output) }
+                }
+                try { resolver.openOutputStream(uri, "wa")?.use { it.flush() } } catch (_: Exception) {}
+                if (copied <= 0L) throw IOException("Gagal menulis file (0 bytes)")
+                values.clear()
+                values.put(android.provider.MediaStore.Downloads.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+
+                val publicFile = File(
+                    android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
+                    "YTDL/$safeName"
+                )
+                if (publicFile.exists() && publicFile.length() > 0L) return publicFile
+                val resolved = resolveName(resolver, uri)
+                if (!resolved.isNullOrBlank()) {
+                    val byName = File(
+                        android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
+                        "YTDL/$resolved"
+                    )
+                    if (byName.exists() && byName.length() > 0L) return byName
+                    return File("/storage/emulated/0/Download/YTDL/$resolved")
+                }
+                return publicFile
+            } catch (e: Exception) {
+                try { resolver.delete(uri, null, null) } catch (_: Exception) {}
+                throw e
+            }
+        } else {
+            val dir = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "YTDL")
+            if (!dir.exists()) dir.mkdirs()
+            val dest = uniqueFile(dir, safeName)
+            src.inputStream().use { inp -> java.io.FileOutputStream(dest).use { out -> inp.copyTo(out); out.fd.sync() } }
+            if (!dest.exists() || dest.length() <= 0L) throw IOException("Gagal menyimpan file")
+            return dest
+        }
+    }
+
+    private fun resolveName(resolver: ContentResolver, uri: Uri): String? {
+        return try {
+            resolver.query(uri, arrayOf(android.provider.MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        } catch (_: Exception) { null }
+    }
+
+    private fun uniqueFile(dir: File, name: String): File {
+        var candidate = File(dir, name)
+        if (!candidate.exists()) return candidate
+        val dot = name.lastIndexOf('.')
+        val base = if (dot > 0) name.substring(0, dot) else name
+        val ext = if (dot > 0) name.substring(dot) else ""
+        var i = 1
+        while (candidate.exists() && i < 5000) {
+            candidate = File(dir, "$base ($i)$ext")
+            i++
+        }
+        return candidate
+    }
+
+    private fun sanitize(name: String): String {
+        val cleaned = name.replace(Regex("[\\\\/:*?\"<>|]"), "_").replace(Regex("\\s+"), " ").trim()
+        val safe = cleaned.ifBlank { "download.bin" }
+        return if (safe.length > 120) {
+            val dot = safe.lastIndexOf('.')
+            if (dot > 0 && dot > safe.length - 12) {
+                val ext = safe.substring(dot)
+                safe.substring(0, (120 - ext.length).coerceAtLeast(1)) + ext
+            } else safe.substring(0, 120)
+        } else safe
+    }
+}

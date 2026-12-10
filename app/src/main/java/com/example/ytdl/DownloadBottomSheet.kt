@@ -1,0 +1,212 @@
+package com.example.ytdl
+
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.Toast
+import androidx.lifecycle.lifecycleScope
+import com.example.ytdl.databinding.SheetDownloadBinding
+import com.example.ytdl.download.DownloadKind
+import com.example.ytdl.download.DownloadService
+import com.example.ytdl.download.DownloadTask
+import com.example.ytdl.extractor.AudioOption
+import com.example.ytdl.extractor.preferredOriginalIndex
+import com.example.ytdl.extractor.Extractor
+import com.example.ytdl.extractor.StreamBundle
+import com.example.ytdl.extractor.VideoOption
+import com.google.android.material.bottomsheet.BottomSheetDialogFragment
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+class DownloadBottomSheet : BottomSheetDialogFragment() {
+
+    private var _binding: SheetDownloadBinding? = null
+    private val binding get() = _binding!!
+
+    private var videoUrl: String = ""
+    private var videoTitle: String = ""
+    private var uploaderName: String = ""
+    private var uploaderUrl: String = ""
+
+    private var bundle: StreamBundle? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        arguments?.let {
+            videoUrl = it.getString(ARG_URL, "")
+            videoTitle = it.getString(ARG_TITLE, "")
+            uploaderName = it.getString(ARG_UPLOADER, "")
+            uploaderUrl = it.getString(ARG_UPLOADER_URL, "")
+        }
+    }
+
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
+        _binding = SheetDownloadBinding.inflate(inflater, container, false)
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        binding.title.text = videoTitle.ifBlank { "Video" }
+        binding.subtitle.text = uploaderName
+        binding.btnOpenChannel.visibility = if (uploaderUrl.isNotBlank()) View.VISIBLE else View.GONE
+        binding.btnOpenChannel.setOnClickListener {
+            val ctx = context ?: return@setOnClickListener
+            val intent = android.content.Intent(ctx, ChannelActivity::class.java)
+            intent.putExtra(ChannelActivity.EXTRA_CHANNEL_URL, uploaderUrl)
+            intent.putExtra(ChannelActivity.EXTRA_CHANNEL_NAME, uploaderName)
+            startActivity(intent)
+        }
+
+        binding.btnDownloadVideo.setOnClickListener { downloadSelectedVideo() }
+        binding.btnDownloadAudio.setOnClickListener { downloadSelectedAudio(asMp3 = true) }
+        binding.btnDownloadAudioOriginal.setOnClickListener { downloadSelectedAudio(asMp3 = false) }
+
+        loadStreams()
+    }
+
+    private fun loadStreams() {
+        binding.progress.visibility = View.VISIBLE
+        binding.optionsContainer.visibility = View.GONE
+        binding.errorText.visibility = View.GONE
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { Extractor.getStream(videoUrl) }
+                bundle = result
+                bindOptions(result)
+            } catch (e: Exception) {
+                e.printStackTrace()
+                binding.errorText.visibility = View.VISIBLE
+                binding.errorText.text = "Gagal mengambil link: ${e.message}"
+            } finally {
+                binding.progress.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun bindOptions(b: StreamBundle) {
+        binding.optionsContainer.visibility = View.VISIBLE
+
+        val videoLabels = mutableListOf<String>()
+        val videoOptions = mutableListOf<VideoOption>()
+        b.progressiveVideos.forEach {
+            if (!it.url.isNullOrBlank()) { videoLabels.add(it.label); videoOptions.add(it) }
+        }
+        // fallback to video-only if no progressive
+        if (videoOptions.isEmpty()) {
+            b.videoOnly.forEach {
+                if (!it.url.isNullOrBlank()) { videoLabels.add(it.label + " (video only)"); videoOptions.add(it) }
+            }
+        }
+        binding.videoSpinner.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, videoLabels.ifEmpty { listOf("Tidak ada stream video") })
+        binding.btnDownloadVideo.isEnabled = videoOptions.isNotEmpty()
+        binding.videoSpinner.tag = videoOptions
+
+        val audioLabels = mutableListOf<String>()
+        val audioOptions = mutableListOf<AudioOption>()
+        b.audios.forEach {
+            if (!it.url.isNullOrBlank()) { audioLabels.add(it.label); audioOptions.add(it) }
+        }
+        binding.audioSpinner.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, audioLabels.ifEmpty { listOf("Tidak ada stream audio") })
+        val prefIdx = preferredOriginalIndex(audioOptions)
+        if (prefIdx >= 0) binding.audioSpinner.setSelection(prefIdx)
+        binding.btnDownloadAudio.isEnabled = audioOptions.isNotEmpty()
+        binding.btnDownloadAudioOriginal.isEnabled = audioOptions.isNotEmpty()
+        binding.audioSpinner.tag = audioOptions
+
+        binding.infoText.text = "Video: download langsung.\nAudio: bisa convert ke MP3 (lokal, tanpa layanan eksternal) atau simpan file asli.\nBahasa audio: track Original (bahasa asli video) dipilih otomatis; tetap bisa diganti di pilihan audio."
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun downloadSelectedVideo() {
+        val options = binding.videoSpinner.tag as? List<VideoOption> ?: return
+        val idx = binding.videoSpinner.selectedItemPosition.coerceIn(0, (options.size - 1).coerceAtLeast(0))
+        if (options.isEmpty()) return
+        val opt = options[idx]
+        val url = opt.url ?: return
+        val base = sanitize(videoTitle.ifBlank { "video" })
+        val filename = base + "_" + opt.quality + "." + opt.formatSuffix
+        val task = DownloadTask(
+            id = UUID.randomUUID().toString(),
+            videoPageUrl = videoUrl,
+            title = videoTitle,
+            uploader = uploaderName,
+            kind = DownloadKind.VIDEO,
+            label = opt.label,
+            mimeType = opt.mimeType,
+            formatSuffix = opt.formatSuffix,
+            targetName = filename,
+            sourceUrl = url,
+            quality = opt.quality,
+            height = opt.height,
+            isVideoOnly = opt.isVideoOnly,
+            message = "Antri..."
+        )
+        DownloadService.start(requireContext(), task)
+        Toast.makeText(requireContext(), "Download dimulai di background", Toast.LENGTH_SHORT).show()
+        dismissAllowingStateLoss()
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun downloadSelectedAudio(asMp3: Boolean) {
+        val options = binding.audioSpinner.tag as? List<AudioOption> ?: return
+        val idx = binding.audioSpinner.selectedItemPosition.coerceIn(0, (options.size - 1).coerceAtLeast(0))
+        if (options.isEmpty()) return
+        val opt = options[idx]
+        val url = opt.url ?: return
+        val ext = opt.formatSuffix.ifBlank { "m4a" }
+        val base = sanitize(videoTitle.ifBlank { "audio" })
+        val targetName = if (asMp3) "$base.mp3" else base + "_" + opt.bitrate + "kbps." + ext
+        val task = DownloadTask(
+            id = UUID.randomUUID().toString(),
+            videoPageUrl = videoUrl,
+            title = videoTitle,
+            uploader = uploaderName,
+            kind = if (asMp3) DownloadKind.AUDIO_MP3 else DownloadKind.AUDIO_ORIGINAL,
+            label = opt.label,
+            mimeType = if (asMp3) "audio/mpeg" else opt.mimeType,
+            formatSuffix = if (asMp3) "mp3" else ext,
+            targetName = targetName,
+            sourceUrl = url,
+            bitrate = opt.bitrate,
+            codec = opt.codec,
+            audioLocale = opt.locale,
+            audioTrackType = opt.trackType,
+            message = "Antri..."
+        )
+        DownloadService.start(requireContext(), task)
+        Toast.makeText(requireContext(), "Download dimulai di background", Toast.LENGTH_SHORT).show()
+        dismissAllowingStateLoss()
+    }
+
+    private fun sanitize(name: String): String {
+        return name.replace(Regex("[\\\\/:*?\"<>|]"), "_").replace(Regex("\\s+"), " ").trim().take(80)
+    }
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        _binding = null
+    }
+
+    companion object {
+        private const val ARG_URL = "url"
+        private const val ARG_TITLE = "title"
+        private const val ARG_UPLOADER = "uploader"
+        private const val ARG_UPLOADER_URL = "uploader_url"
+
+        fun newInstance(url: String, title: String, uploader: String, uploaderUrl: String): DownloadBottomSheet {
+            return DownloadBottomSheet().apply {
+                arguments = Bundle().apply {
+                    putString(ARG_URL, url)
+                    putString(ARG_TITLE, title)
+                    putString(ARG_UPLOADER, uploader)
+                    putString(ARG_UPLOADER_URL, uploaderUrl)
+                }
+            }
+        }
+    }
+}
