@@ -312,6 +312,25 @@ fun preferOriginalLanguage(audios: List<AudioOption>): AudioOption? {
     return pool.maxByOrNull { it.bitrate }
 }
 
+// Companion audio for a video-only stream: original-language track whose container pairs
+// with the video (mp4<->m4a/mp4, webm<->webm). Returns null when no compatible audio exists.
+fun pickCompanionAudio(audios: List<AudioOption>, videoFormatSuffix: String): AudioOption? {
+    if (audios.isEmpty()) return null
+    fun matches(a: AudioOption): Boolean {
+        val v = videoFormatSuffix.lowercase()
+        val aFmt = a.formatSuffix.lowercase()
+        val aMime = a.mimeType.lowercase()
+        return when (v) {
+            "mp4", "m4v" -> aFmt == "m4a" || aMime.startsWith("audio/mp4")
+            "webm" -> aFmt == "webm" || aMime.startsWith("audio/webm")
+            else -> aFmt == v
+        }
+    }
+    val preferred = preferOriginalLanguage(audios)
+    if (preferred != null && matches(preferred)) return preferred
+    return audios.firstOrNull { matches(it) }
+}
+
 // Index of the preferred (original-language) option within [audios], -1 if none.
 fun preferredOriginalIndex(audios: List<AudioOption>): Int {
     val best = preferOriginalLanguage(audios) ?: return -1

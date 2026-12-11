@@ -88,6 +88,8 @@ dependencies {
 
     // Pure-Java MP3 encoder (LAME port) for "convert to MP3" without external service
     implementation(files("libs/jump3r.jar"))
+
+    testImplementation("junit:junit:4.13.2")
 }
 
 val copyDebugApkToHome by tasks.registering {

@@ -261,6 +261,28 @@ class DownloadService : Service() {
                 }
                 try { partFile.delete() } catch (_: Exception) {}
                 out
+            } else if (task.kind == DownloadKind.VIDEO && task.isVideoOnly) {
+                task.state = DownloadState.CONVERTING
+                task.message = "Mengunduh audio pendamping..."
+                saveAndNotify(task)
+                val audioPart = companionAudioPartFile(appCtx, task)
+                ensureCompanionAudio(appCtx, task, audioPart, rt)
+                task.message = "Menggabungkan video dan audio..."
+                saveAndNotify(task)
+                val muxed = File(appCtx.cacheDir, "mux_${task.id}.${muxOutputSuffix(task)}")
+                runCatching { if (muxed.exists()) muxed.delete() }
+                try {
+                    AvMuxer.muxVideoAudio(partFile, audioPart, muxed, task.formatSuffix)
+                } catch (e: Exception) {
+                    if (e is CancelledDownloadException) throw e
+                    try { if (muxed.exists()) muxed.delete() } catch (_: Exception) {}
+                    throw IOException("Menggabungkan audio gagal. File video tidak diubah.", e)
+                }
+                val out = saveRawToDownloads(appCtx, muxed, task.targetName, task.mimeType)
+                try { muxed.delete() } catch (_: Exception) {}
+                try { audioPart.delete() } catch (_: Exception) {}
+                try { partFile.delete() } catch (_: Exception) {}
+                out
             } else {
                 val finalName = task.targetName
                 val out = saveRawToDownloads(appCtx, partFile, finalName, task.mimeType)
@@ -300,11 +322,56 @@ class DownloadService : Service() {
         }
     }
 
+    private fun ensureCompanionAudio(appCtx: Context, task: DownloadTask, dest: File, rt: RunningTask) {
+        if (dest.exists() && dest.length() > 0L) return
+        var url = task.companionAudioUrl
+        if (url.isBlank()) {
+            val fresh = Extractor.getStream(task.videoPageUrl)
+            val pick = com.example.uplay.extractor.pickCompanionAudio(fresh.audios, task.formatSuffix)
+                ?: throw IOException("Tidak ada audio pendamping yang cocok untuk video ini")
+            url = pick.url.orEmpty()
+            task.companionAudioUrl = url
+        }
+        if (url.isBlank()) throw IOException("Link audio pendamping tidak tersedia")
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", UA)
+            .header("Accept", "*/*")
+            .header("Accept-Encoding", "identity")
+            .header("Referer", "https://www.youtube.com/")
+            .header("Origin", "https://www.youtube.com")
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!(response.isSuccessful || response.code == 206)) {
+                throw IOException("HTTP ${response.code} ${response.message}")
+            }
+            val body = response.body ?: throw IOException("Respons kosong")
+            dest.parentFile?.mkdirs()
+            dest.outputStream().use { outFile ->
+                body.byteStream().use { input ->
+                    val buf = ByteArray(256 * 1024)
+                    while (true) {
+                        if (rt.cancelRequested) throw CancelledDownloadException()
+                        if (rt.pauseRequested) throw PausedDownloadException()
+                        val read = input.read(buf)
+                        if (read == -1) break
+                        outFile.write(buf, 0, read)
+                    }
+                }
+            }
+        }
+        if (!dest.exists() || dest.length() == 0L) throw IOException("File audio pendamping kosong")
+    }
+
     private fun resolveSourceUrl(task: DownloadTask, attempt: Int): String? {
         if (attempt == 1 && task.sourceUrl.isNotBlank()) return task.sourceUrl
         val fresh = Extractor.getStream(task.videoPageUrl)
         return when (task.kind) {
             DownloadKind.VIDEO -> {
+                if (task.isVideoOnly && task.companionAudioUrl.isBlank()) {
+                    com.example.uplay.extractor.pickCompanionAudio(fresh.audios, task.formatSuffix)
+                        ?.let { task.companionAudioUrl = it.url.orEmpty() }
+                }
                 val pool = if (task.isVideoOnly) fresh.videoOnly else fresh.progressiveVideos
                 pool.firstOrNull {
                     it.quality == task.quality &&
@@ -484,10 +551,20 @@ class DownloadService : Service() {
         val part = File(temp.absolutePath + ".part")
         try { if (part.exists()) part.delete() } catch (_: Exception) {}
         try { if (temp.exists()) temp.delete() } catch (_: Exception) {}
+        try { val a = companionAudioPartFile(context, task); if (a.exists()) a.delete() } catch (_: Exception) {}
+        try { File(context.cacheDir, "mux_${task.id}.${muxOutputSuffix(task)}").delete() } catch (_: Exception) {}
         try {
             context.cacheDir.listFiles()?.filter { it.name.startsWith("dl_${task.id}.seg") }?.forEach { it.delete() }
         } catch (_: Exception) {}
     }
+
+    private fun companionAudioPartFile(context: Context, task: DownloadTask): File {
+        val ext = task.companionAudioFormatSuffix?.takeIf { it.isNotBlank() } ?: "m4a"
+        return File(context.cacheDir, "dl_${task.id}_audio.$ext")
+    }
+
+    private fun muxOutputSuffix(task: DownloadTask): String =
+        if (task.formatSuffix.equals("webm", ignoreCase = true)) "webm" else "mp4"
 
     companion object {
         const val ACTION_START = "com.example.uplay.download.START"

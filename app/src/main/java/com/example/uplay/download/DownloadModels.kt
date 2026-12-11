@@ -24,6 +24,11 @@ data class DownloadTask(
     val isVideoOnly: Boolean = false,
     val audioLocale: String? = null,
     val audioTrackType: String? = null,
+    var companionAudioUrl: String = "",
+    val companionAudioBitrate: Int = 0,
+    val companionAudioCodec: String? = null,
+    val companionAudioFormatSuffix: String? = null,
+    val companionAudioMimeType: String? = null,
     var state: DownloadState = DownloadState.QUEUED,
     var bytesDownloaded: Long = 0L,
     var totalBytes: Long = -1L,
@@ -50,6 +55,11 @@ data class DownloadTask(
         put("isVideoOnly", isVideoOnly)
         put("audioLocale", audioLocale)
         put("audioTrackType", audioTrackType)
+        put("companionAudioUrl", companionAudioUrl)
+        put("companionAudioBitrate", companionAudioBitrate)
+        put("companionAudioCodec", companionAudioCodec)
+        put("companionAudioFormatSuffix", companionAudioFormatSuffix)
+        put("companionAudioMimeType", companionAudioMimeType)
         put("state", state.name)
         put("bytesDownloaded", bytesDownloaded)
         put("totalBytes", totalBytes)
@@ -78,6 +88,11 @@ data class DownloadTask(
             isVideoOnly = o.optBoolean("isVideoOnly", false),
             audioLocale = o.optString("audioLocale").takeIf { it.isNotBlank() && it != "null" },
             audioTrackType = o.optString("audioTrackType").takeIf { it.isNotBlank() && it != "null" },
+            companionAudioUrl = o.optString("companionAudioUrl"),
+            companionAudioBitrate = o.optInt("companionAudioBitrate", 0),
+            companionAudioCodec = o.optString("companionAudioCodec").takeIf { it.isNotBlank() && it != "null" },
+            companionAudioFormatSuffix = o.optString("companionAudioFormatSuffix").takeIf { it.isNotBlank() && it != "null" },
+            companionAudioMimeType = o.optString("companionAudioMimeType").takeIf { it.isNotBlank() && it != "null" },
             state = runCatching { DownloadState.valueOf(o.optString("state")) }.getOrDefault(DownloadState.QUEUED),
             bytesDownloaded = o.optLong("bytesDownloaded", 0L),
             totalBytes = o.optLong("totalBytes", -1L),

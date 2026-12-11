@@ -96,10 +96,11 @@ class DownloadBottomSheet : BottomSheetDialogFragment() {
         b.progressiveVideos.forEach {
             if (!it.url.isNullOrBlank()) { videoLabels.add(it.label); videoOptions.add(it) }
         }
-        // ponytail: no video-only fallback — a video-only stream has no audio track, so a downloaded
-        // "video" would be silent. Only progressive (muxed) streams are downloadable; when none
-        // exist the video button stays disabled (audio download still works).
-        // Upgrade path (when needed): download companion audio + mux via MediaExtractor/MediaMuxer.
+        if (videoOptions.isEmpty()) {
+            b.videoOnly.forEach {
+                if (!it.url.isNullOrBlank()) { videoLabels.add(it.label); videoOptions.add(it) }
+            }
+        }
         binding.videoSpinner.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, videoLabels.ifEmpty { listOf("Tidak ada stream video") })
         binding.btnDownloadVideo.isEnabled = videoOptions.isNotEmpty()
         binding.videoSpinner.tag = videoOptions
@@ -128,6 +129,9 @@ class DownloadBottomSheet : BottomSheetDialogFragment() {
         val url = opt.url ?: return
         val base = sanitize(videoTitle.ifBlank { "video" })
         val filename = base + "_" + opt.quality + "." + opt.formatSuffix
+        val companion = if (opt.isVideoOnly) {
+            com.example.uplay.extractor.pickCompanionAudio(bundle?.audios.orEmpty(), opt.formatSuffix)
+        } else null
         val task = DownloadTask(
             id = UUID.randomUUID().toString(),
             videoPageUrl = videoUrl,
@@ -142,6 +146,11 @@ class DownloadBottomSheet : BottomSheetDialogFragment() {
             quality = opt.quality,
             height = opt.height,
             isVideoOnly = opt.isVideoOnly,
+            companionAudioUrl = companion?.url.orEmpty(),
+            companionAudioBitrate = companion?.bitrate ?: 0,
+            companionAudioCodec = companion?.codec,
+            companionAudioFormatSuffix = companion?.formatSuffix,
+            companionAudioMimeType = companion?.mimeType,
             message = "Antri..."
         )
         DownloadService.start(requireContext(), task)

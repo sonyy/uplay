@@ -54,7 +54,11 @@ class ExoPlaybackService : Service() {
             val player = exoPlayer ?: return
             val (pos, dur) = positionDuration(player)
             PlaybackStateHolder.progress.value = PlaybackProgress(pos, dur)
-            updatePlaybackState(PlaybackState.STATE_PLAYING, pos.toLong(), 1f)
+            updatePlaybackState(
+                if (player.isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+                pos.toLong(),
+                if (player.isPlaying) 1f else 0f
+            )
             tickerHandler.postDelayed(this, TICK_MS)
         }
     }
@@ -127,6 +131,13 @@ class ExoPlaybackService : Service() {
                     override fun onPlaybackStateChanged(state: Int) {
                         onExoPlayerStateChanged(state)
                     }
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        syncSession(
+                            if (isPlaying) PlaybackState.STATE_PLAYING
+                            else if (playbackStateOrNull() == Player.STATE_BUFFERING) PlaybackState.STATE_BUFFERING
+                            else PlaybackState.STATE_PAUSED
+                        )
+                    }
                     override fun onPlayerError(error: PlaybackException) {
                         onExoPlayerError(error)
                     }
@@ -194,18 +205,20 @@ class ExoPlaybackService : Service() {
     }
 
     private fun resumePlaybackInternal() {
-        if (paused) {
-            paused = false
-            exoPlayer?.playWhenReady = true
-            startTicker()
-        }
+        paused = false
+        exoPlayer?.playWhenReady = true
+        startTicker()
         publishState(isLoading = false, isPlaying = true)
         syncSession(PlaybackState.STATE_PLAYING)
     }
 
+    private fun playbackStateOrNull(): Int? = exoPlayer?.playbackState
+
     private fun syncSession(state: Int) {
         val player = exoPlayer ?: return
-        val entry = PlaylistStore.current(applicationContext) ?: return
+        val entry = PlaylistStore.current(applicationContext)
+            ?: PlaylistStore.entries(applicationContext).firstOrNull { it.videoUrl == PlaybackStateHolder.state.value.videoUrl }
+            ?: return
         updateMetadata(entry, player.duration.coerceAtLeast(0L).toInt())
         updatePlaybackState(
             state,
