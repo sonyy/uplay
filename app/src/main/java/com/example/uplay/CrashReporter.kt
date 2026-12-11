@@ -1,18 +1,15 @@
 package com.example.uplay
 
-import android.content.Context
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 
 object CrashReporter {
-    private const val PENDING_DIR = "pending-crashes"
 
-    fun send(report: String, pendingFile: File? = null) {
+    fun send(report: String) {
         if (endpoints().isEmpty()) return
         Thread {
-            if (postAny(report, 5000, 8000)) pendingFile?.delete()
+            postAny(report, 5000, 8000)
         }.apply { isDaemon = true }.start()
     }
 
@@ -24,20 +21,6 @@ object CrashReporter {
         worker.start()
         worker.join(6000)
         return ok.get()
-    }
-
-    fun flushPending(context: Context) {
-        if (endpoints().isEmpty()) return
-        val dir = File(context.applicationContext.filesDir, PENDING_DIR)
-        if (!dir.isDirectory) return
-        Thread {
-            val files = dir.listFiles()?.sortedBy { it.name } ?: return@Thread
-            for (f in files.take(10)) {
-                if (!f.isFile) continue
-                val body = runCatching { f.readText() }.getOrNull() ?: continue
-                if (postAny(body, 5000, 8000)) f.delete()
-            }
-        }.apply { isDaemon = true }.start()
     }
 
     private fun endpoints(): List<String> {

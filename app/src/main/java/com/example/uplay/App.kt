@@ -9,7 +9,6 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         installCrashHandler()
-        CrashReporter.flushPending(this)
         Extractor.init(this)
         clearInitialHistoryOnce()
     }

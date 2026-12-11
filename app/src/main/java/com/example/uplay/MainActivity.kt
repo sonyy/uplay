@@ -122,14 +122,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showLastCrashIfAny() {
-        val file = java.io.File(filesDir, "crash.txt")
-        if (!file.exists()) return
-        val text = runCatching { file.readText() }.getOrNull().orEmpty()
+        val text = CrashLogger.consumeLastReport() ?: return
         if (text.isBlank()) return
-        val prefs = getSharedPreferences("uplay_misc", Context.MODE_PRIVATE)
-        val hash = text.hashCode()
-        if (prefs.getInt("last_shown_crash_hash", 0) == hash) return
-
         val preview = text.lineSequence().take(8).joinToString("\n").take(700)
         AlertDialog.Builder(this)
             .setTitle("Error terakhir")
@@ -137,7 +131,6 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Bagikan") { _, _ -> shareCrash(text) }
             .setNeutralButton("Salin") { _, _ -> copyCrash(text) }
             .setNegativeButton("Tutup", null)
-            .setOnDismissListener { prefs.edit().putInt("last_shown_crash_hash", hash).apply() }
             .show()
     }
 
