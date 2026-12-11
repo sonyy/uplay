@@ -1,4 +1,4 @@
-package com.example.ytdl
+package com.example.uplay
 
 import android.app.Activity
 import android.content.Context
@@ -15,7 +15,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.Toolbar
 import androidx.core.content.ContextCompat
-import com.example.ytdl.databinding.ActivitySettingsBinding
+import com.example.uplay.databinding.ActivitySettingsBinding
 import java.io.File
 
 class SettingsActivity : AppCompatActivity() {
@@ -26,7 +26,7 @@ class SettingsActivity : AppCompatActivity() {
     private var currentPath: String? = null
 
     companion object {
-        private const val PREFS_NAME = "ytdl_settings"
+        private const val PREFS_NAME = "uplay_settings"
         private const val KEY_SAVE_PATH_URI = "save_path_uri"
         private const val KEY_SAVE_PATH_STRING = "save_path_string"
         private const val KEY_SAVE_PATH_DISPLAY = "save_path_display"
@@ -40,7 +40,7 @@ class SettingsActivity : AppCompatActivity() {
 
         fun getSavePathDisplay(context: Context): String {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            return prefs.getString(KEY_SAVE_PATH_DISPLAY, "Default (Downloads/YTDL)") ?: "Default (Downloads/YTDL)"
+            return prefs.getString(KEY_SAVE_PATH_DISPLAY, "Default (Downloads/Uplay)") ?: "Default (Downloads/Uplay)"
         }
 
         fun getSavePathForWrite(context: Context): File? {
@@ -70,7 +70,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun loadCurrentPath() {
-        val display = prefs.getString(KEY_SAVE_PATH_DISPLAY, "Default (Downloads/YTDL)")
+        val display = prefs.getString(KEY_SAVE_PATH_DISPLAY, "Default (Downloads/Uplay)")
         binding.tvCurrentPath.text = display
         binding.tvCurrentPath.setTextColor(ContextCompat.getColor(this, if (hasCustomSavePath(this)) android.R.color.white else android.R.color.darker_gray))
 

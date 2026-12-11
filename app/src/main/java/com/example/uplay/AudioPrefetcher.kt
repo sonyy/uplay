@@ -1,9 +1,9 @@
-package com.example.ytdl
+package com.example.uplay
 
 import android.content.Context
-import com.example.ytdl.extractor.AudioOption
-import com.example.ytdl.extractor.Extractor
-import com.example.ytdl.extractor.preferOriginalLanguage
+import com.example.uplay.extractor.AudioOption
+import com.example.uplay.extractor.Extractor
+import com.example.uplay.extractor.preferOriginalLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope

@@ -1,4 +1,4 @@
-package com.example.ytdl
+package com.example.uplay
 
 import android.content.Context
 import java.io.File
@@ -80,7 +80,7 @@ object CrashReporter {
             conn.readTimeout = readMs
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "text/plain; charset=utf-8")
-            conn.setRequestProperty("x-ytdl-token", token)
+            conn.setRequestProperty("x-uplay-token", token)
             conn.outputStream.use { it.write(report.toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             runCatching {

@@ -1,4 +1,4 @@
-package com.example.ytdl
+package com.example.uplay
 
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -17,7 +17,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.example.ytdl.databinding.ActivityPlaylistBinding
+import com.example.uplay.databinding.ActivityPlaylistBinding
 import kotlinx.coroutines.launch
 
 class PlaylistActivity : AppCompatActivity() {

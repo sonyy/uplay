@@ -1,4 +1,4 @@
-package com.example.ytdl
+package com.example.uplay
 
 import android.os.Bundle
 import android.view.View
@@ -8,9 +8,9 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import coil.load
 import coil.transform.CircleCropTransformation
-import com.example.ytdl.databinding.ActivityChannelBinding
-import com.example.ytdl.extractor.Extractor
-import com.example.ytdl.extractor.VideoItem
+import com.example.uplay.databinding.ActivityChannelBinding
+import com.example.uplay.extractor.Extractor
+import com.example.uplay.extractor.VideoItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

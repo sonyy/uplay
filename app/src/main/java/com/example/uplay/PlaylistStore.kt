@@ -1,4 +1,4 @@
-package com.example.ytdl
+package com.example.uplay
 
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,7 +54,7 @@ data class NamedPlaylist(
 // Persisted playlists. "main" always exists and is the playback queue.
 // Every mutation is serialized under [lock].
 object PlaylistStore {
-    private const val PREF = "ytdl_playlist"
+    private const val PREF = "uplay_playlist"
     private const val KEY = "entries"
     private const val KEY_CURRENT = "current_index"
     private const val KEY_STATE = "state_v2"

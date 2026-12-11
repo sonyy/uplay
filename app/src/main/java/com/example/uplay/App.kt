@@ -1,9 +1,9 @@
-package com.example.ytdl
+package com.example.uplay
 
 import android.app.Application
 import android.content.Context
-import com.example.ytdl.download.HistoryStore
-import com.example.ytdl.extractor.Extractor
+import com.example.uplay.download.HistoryStore
+import com.example.uplay.extractor.Extractor
 
 class App : Application() {
     override fun onCreate() {
@@ -31,7 +31,7 @@ class App : Application() {
     }
 
     private companion object {
-        const val MISC_PREF = "ytdl_misc"
+        const val MISC_PREF = "uplay_misc"
         const val KEY_INITIAL_HISTORY_CLEARED = "initial_history_cleared_v1"
     }
 }

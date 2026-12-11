@@ -1,4 +1,4 @@
-package com.example.ytdl.download
+package com.example.uplay.download
 
 import org.json.JSONObject
 

@@ -1,9 +1,9 @@
-package com.example.ytdl.download
+package com.example.uplay.download
 
 import android.content.Context
 import android.provider.MediaStore
 import androidx.documentfile.provider.DocumentFile
-import com.example.ytdl.SettingsActivity
+import com.example.uplay.SettingsActivity
 import java.io.File
 
 // Best-effort deletion of an exported download so "Hapus" in the history also frees storage,

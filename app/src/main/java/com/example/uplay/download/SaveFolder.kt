@@ -1,17 +1,17 @@
-package com.example.ytdl.download
+package com.example.uplay.download
 
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
-import com.example.ytdl.SettingsActivity
+import com.example.uplay.SettingsActivity
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
 
 // Writes finished files into user-chosen folder (SAF tree URI) exactly as picked.
-// Folder can be anywhere (e.g. /Music, /Download/music/YTDL) — never re-rooted under Download.
+// Folder can be anywhere (e.g. /Music, /Download/music/Uplay) — never re-rooted under Download.
 object SaveFolder {
 
     fun write(
@@ -76,7 +76,7 @@ object SaveFolder {
         return if (f.exists() && f.length() > 0L) f else f
     }
 
-    // "Music/MyYTDL" for primary:Music/MyYTDL ; "" for primary root ; null for non-primary volumes.
+    // "Music/MyUplay" for primary:Music/MyUplay ; "" for primary root ; null for non-primary volumes.
     fun relativePathOfTree(treeUri: Uri): String? {
         return try {
             val treeId = DocumentsContract.getTreeDocumentId(treeUri)
@@ -87,8 +87,8 @@ object SaveFolder {
     }
 
     // RELATIVE_PATH value for MediaStore relative to storage root (no Download/ prefix).
-    // e.g. picked /Music -> "Music"; picked /Download/music/YTDL -> "Download/music/YTDL".
-    // Default (no custom folder) -> "Download/YTDL".
+    // e.g. picked /Music -> "Music"; picked /Download/music/Uplay -> "Download/music/Uplay".
+    // Default (no custom folder) -> "Download/Uplay".
     fun mediaStoreRelativePath(context: Context): String {
         val uri = SettingsActivity.getSavePathUri(context)
         if (uri != null) {
@@ -104,7 +104,7 @@ object SaveFolder {
                 if (rel.isNotBlank()) return rel
             }
         }
-        return android.os.Environment.DIRECTORY_DOWNLOADS + "/YTDL"
+        return android.os.Environment.DIRECTORY_DOWNLOADS + "/Uplay"
     }
 
     private fun resolveDisplayNameFromUri(resolver: ContentResolver, uri: Uri): String? {
@@ -133,13 +133,13 @@ object SaveFolder {
     }
 }
 
-// Default fallback when no custom folder (or SAF unavailable): MediaStore Downloads/YTDL.
+// Default fallback when no custom folder (or SAF unavailable): MediaStore Downloads/Uplay.
 object MediaStoreSaver {
 
     fun writeDefault(context: Context, src: File, displayName: String, mimeType: String): File {
         if (!src.exists() || src.length() <= 0L) throw IOException("File sumber tidak valid (${src.length()} bytes)")
         val safeName = sanitize(displayName)
-        val relPath = android.os.Environment.DIRECTORY_DOWNLOADS + "/YTDL"
+        val relPath = android.os.Environment.DIRECTORY_DOWNLOADS + "/Uplay"
 
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             val resolver = context.contentResolver
@@ -164,17 +164,17 @@ object MediaStoreSaver {
 
                 val publicFile = File(
                     android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
-                    "YTDL/$safeName"
+                    "Uplay/$safeName"
                 )
                 if (publicFile.exists() && publicFile.length() > 0L) return publicFile
                 val resolved = resolveName(resolver, uri)
                 if (!resolved.isNullOrBlank()) {
                     val byName = File(
                         android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
-                        "YTDL/$resolved"
+                        "Uplay/$resolved"
                     )
                     if (byName.exists() && byName.length() > 0L) return byName
-                    return File("/storage/emulated/0/Download/YTDL/$resolved")
+                    return File("/storage/emulated/0/Download/Uplay/$resolved")
                 }
                 return publicFile
             } catch (e: Exception) {
@@ -182,7 +182,7 @@ object MediaStoreSaver {
                 throw e
             }
         } else {
-            val dir = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "YTDL")
+            val dir = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "Uplay")
             if (!dir.exists()) dir.mkdirs()
             val dest = uniqueFile(dir, safeName)
             src.inputStream().use { inp -> java.io.FileOutputStream(dest).use { out -> inp.copyTo(out); out.fd.sync() } }

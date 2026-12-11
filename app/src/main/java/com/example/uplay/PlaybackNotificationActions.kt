@@ -1,4 +1,4 @@
-package com.example.ytdl
+package com.example.uplay
 
 data class NotificationAction(val iconRes: Int, val title: String?, val action: String)
 

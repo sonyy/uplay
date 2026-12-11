@@ -35,7 +35,7 @@ function handler(req, res) {
   }
 
   if (req.method === 'POST' && req.url === '/crash') {
-    if (req.headers['x-ytdl-token'] !== TOKEN) {
+    if (req.headers['x-uplay-token'] !== TOKEN) {
       res.writeHead(401, { 'content-type': 'text/plain' });
       res.end('unauthorized');
       return;
@@ -85,6 +85,6 @@ const PORTS = Array.from(new Set([PORT, Number(process.env.EXTRA_PORT || cfg.ext
 for (const p of PORTS) {
   const s = http.createServer(handler);
   s.on('error', (e) => console.error(`[listen] ${p} failed: ${e.message}`));
-  s.listen(p, '0.0.0.0', () => console.log(`ytdl crash-report server listening on 0.0.0.0:${p}`));
+  s.listen(p, '0.0.0.0', () => console.log(`uplay crash-report server listening on 0.0.0.0:${p}`));
 }
 console.log(`reports file: ${FILE}`);

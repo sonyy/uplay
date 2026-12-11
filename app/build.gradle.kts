@@ -12,11 +12,11 @@ val localProps = Properties().apply {
 }
 
 android {
-    namespace = "com.example.ytdl"
+    namespace = "com.example.uplay"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.example.ytdl"
+        applicationId = "com.example.uplay"
         minSdk = 26
         targetSdk = 34
         versionCode = 1
@@ -95,7 +95,7 @@ val copyDebugApkToHome by tasks.registering {
     doLast {
         val apk = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk").get().asFile
         if (apk.exists()) {
-            apk.copyTo(File(System.getProperty("user.home"), "YTDL-debug.apk"), overwrite = true)
+            apk.copyTo(File(System.getProperty("user.home"), "Uplay-debug.apk"), overwrite = true)
         }
     }
 }

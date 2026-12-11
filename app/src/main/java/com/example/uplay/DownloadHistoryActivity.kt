@@ -1,4 +1,4 @@
-package com.example.ytdl
+package com.example.uplay
 
 import android.content.Context
 import android.content.Intent
@@ -19,11 +19,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.example.ytdl.databinding.ActivityDownloadHistoryBinding
-import com.example.ytdl.download.DownloadService
-import com.example.ytdl.download.DownloadState
-import com.example.ytdl.download.HistoryStore
-import com.example.ytdl.download.StoredFile
+import com.example.uplay.databinding.ActivityDownloadHistoryBinding
+import com.example.uplay.download.DownloadService
+import com.example.uplay.download.DownloadState
+import com.example.uplay.download.HistoryStore
+import com.example.uplay.download.StoredFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,7 +65,7 @@ class DownloadHistoryActivity : AppCompatActivity() {
         renderItems(HistoryStore.getDownloads(this))
     }
 
-    private fun renderItems(items: List<com.example.ytdl.download.DownloadTask>) {
+    private fun renderItems(items: List<com.example.uplay.download.DownloadTask>) {
         if (items.isEmpty()) {
             binding.emptyState.visibility = View.VISIBLE
             binding.recycler.visibility = View.GONE
@@ -78,7 +78,7 @@ class DownloadHistoryActivity : AppCompatActivity() {
         }
     }
 
-    private fun onHistoryAction(task: com.example.ytdl.download.DownloadTask, action: HistoryAction) {
+    private fun onHistoryAction(task: com.example.uplay.download.DownloadTask, action: HistoryAction) {
         when (action) {
             HistoryAction.PAUSE -> DownloadService.pause(this, task.id)
             HistoryAction.RESUME -> DownloadService.resume(this, task.id)
@@ -123,7 +123,7 @@ class DownloadHistoryActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun openFile(task: com.example.ytdl.download.DownloadTask) {
+    private fun openFile(task: com.example.uplay.download.DownloadTask) {
         if (task.outputPath.isBlank()) {
             Toast.makeText(this, "File belum tersedia", Toast.LENGTH_SHORT).show()
             return
@@ -158,12 +158,12 @@ class DownloadHistoryActivity : AppCompatActivity() {
 enum class HistoryAction { PAUSE, RESUME, CANCEL, RETRY, REMOVE, OPEN_FILE }
 
 class HistoryAdapter(
-    private val onActionClick: (com.example.ytdl.download.DownloadTask, HistoryAction) -> Unit
+    private val onActionClick: (com.example.uplay.download.DownloadTask, HistoryAction) -> Unit
 ) : RecyclerView.Adapter<HistoryAdapter.VH>() {
 
-    private var items = emptyList<com.example.ytdl.download.DownloadTask>()
+    private var items = emptyList<com.example.uplay.download.DownloadTask>()
 
-    fun submitList(newItems: List<com.example.ytdl.download.DownloadTask>) {
+    fun submitList(newItems: List<com.example.uplay.download.DownloadTask>) {
         val old = items
         items = newItems
         if (old.isEmpty() || old.size != newItems.size) {
@@ -187,7 +187,7 @@ class HistoryAdapter(
 
     fun getItemCountSafe(): Int = items.size
 
-    fun itemAt(position: Int): com.example.ytdl.download.DownloadTask = items[position]
+    fun itemAt(position: Int): com.example.uplay.download.DownloadTask = items[position]
 
     inner class VH(view: View) : RecyclerView.ViewHolder(view) {
         val tvTitle: TextView = view.findViewById(R.id.tvTitle)
@@ -212,28 +212,28 @@ class HistoryAdapter(
             val task = items[position]
             val pct2 = if (task.totalBytes > 0) ((task.bytesDownloaded * 100) / task.totalBytes).toInt().coerceIn(0, 100) else -1
             val stateColor2 = when (task.state) {
-                com.example.ytdl.download.DownloadState.COMPLETED -> 0xFF4CAF50
-                com.example.ytdl.download.DownloadState.FAILED -> 0xFFF44336
-                com.example.ytdl.download.DownloadState.DOWNLOADING, com.example.ytdl.download.DownloadState.CONVERTING -> 0xFF2196F3
-                com.example.ytdl.download.DownloadState.PAUSED -> 0xFFFF9800
-                com.example.ytdl.download.DownloadState.QUEUED -> 0xFF9E9E9E
-                com.example.ytdl.download.DownloadState.CANCELED -> 0xFF757575
+                com.example.uplay.download.DownloadState.COMPLETED -> 0xFF4CAF50
+                com.example.uplay.download.DownloadState.FAILED -> 0xFFF44336
+                com.example.uplay.download.DownloadState.DOWNLOADING, com.example.uplay.download.DownloadState.CONVERTING -> 0xFF2196F3
+                com.example.uplay.download.DownloadState.PAUSED -> 0xFFFF9800
+                com.example.uplay.download.DownloadState.QUEUED -> 0xFF9E9E9E
+                com.example.uplay.download.DownloadState.CANCELED -> 0xFF757575
             }
             val progressText2 = when (task.state) {
-                com.example.ytdl.download.DownloadState.COMPLETED -> "Selesai"
-                com.example.ytdl.download.DownloadState.FAILED -> "Gagal: ${task.message.removePrefix("Gagal: ")}"
-                com.example.ytdl.download.DownloadState.CANCELED -> "Dibatalkan"
-                com.example.ytdl.download.DownloadState.PAUSED -> if (pct2 >= 0) "Dijeda $pct2%" else "Dijeda"
-                com.example.ytdl.download.DownloadState.QUEUED -> "Menunggu..."
-                com.example.ytdl.download.DownloadState.DOWNLOADING -> if (pct2 >= 0) "Mengunduh $pct2%" else "Mengunduh..."
-                com.example.ytdl.download.DownloadState.CONVERTING -> if (task.message.contains("%")) task.message else "Mengonversi..."
+                com.example.uplay.download.DownloadState.COMPLETED -> "Selesai"
+                com.example.uplay.download.DownloadState.FAILED -> "Gagal: ${task.message.removePrefix("Gagal: ")}"
+                com.example.uplay.download.DownloadState.CANCELED -> "Dibatalkan"
+                com.example.uplay.download.DownloadState.PAUSED -> if (pct2 >= 0) "Dijeda $pct2%" else "Dijeda"
+                com.example.uplay.download.DownloadState.QUEUED -> "Menunggu..."
+                com.example.uplay.download.DownloadState.DOWNLOADING -> if (pct2 >= 0) "Mengunduh $pct2%" else "Mengunduh..."
+                com.example.uplay.download.DownloadState.CONVERTING -> if (task.message.contains("%")) task.message else "Mengonversi..."
             }
             holder.tvTitle.text = task.title
             holder.tvTitle.setTextColor(ContextCompat.getColor(holder.itemView.context, android.R.color.white))
             val kindStr2 = when (task.kind) {
-                com.example.ytdl.download.DownloadKind.VIDEO -> "Video"
-                com.example.ytdl.download.DownloadKind.AUDIO_MP3 -> "MP3"
-                com.example.ytdl.download.DownloadKind.AUDIO_ORIGINAL -> "Audio"
+                com.example.uplay.download.DownloadKind.VIDEO -> "Video"
+                com.example.uplay.download.DownloadKind.AUDIO_MP3 -> "MP3"
+                com.example.uplay.download.DownloadKind.AUDIO_ORIGINAL -> "Audio"
             }
             val uploader2 = if (task.uploader.isNotBlank()) " \u2022 ${task.uploader}" else ""
             holder.tvMeta.text = "$kindStr2$uploader2"
@@ -247,18 +247,18 @@ class HistoryAdapter(
         super.onBindViewHolder(holder, position, payloads)
     }
 
-    private fun bindProgress(holder: VH, task: com.example.ytdl.download.DownloadTask, pct: Int) {
+    private fun bindProgress(holder: VH, task: com.example.uplay.download.DownloadTask, pct: Int) {
         when (task.state) {
-            com.example.ytdl.download.DownloadState.DOWNLOADING, com.example.ytdl.download.DownloadState.CONVERTING, com.example.ytdl.download.DownloadState.PAUSED -> {
+            com.example.uplay.download.DownloadState.DOWNLOADING, com.example.uplay.download.DownloadState.CONVERTING, com.example.uplay.download.DownloadState.PAUSED -> {
                 holder.progressBar.visibility = View.VISIBLE
-                if (task.state == com.example.ytdl.download.DownloadState.CONVERTING) {
+                if (task.state == com.example.uplay.download.DownloadState.CONVERTING) {
                     holder.progressBar.isIndeterminate = true
                 } else {
                     holder.progressBar.isIndeterminate = pct < 0
                     if (pct >= 0) holder.progressBar.progress = pct.coerceIn(0, 100)
                 }
             }
-            com.example.ytdl.download.DownloadState.COMPLETED -> {
+            com.example.uplay.download.DownloadState.COMPLETED -> {
                 holder.progressBar.visibility = View.VISIBLE
                 holder.progressBar.isIndeterminate = false
                 holder.progressBar.progress = 100
@@ -274,9 +274,9 @@ class HistoryAdapter(
         holder.tvTitle.setTextColor(ContextCompat.getColor(holder.itemView.context, android.R.color.white))
         
         val kindStr = when (task.kind) {
-            com.example.ytdl.download.DownloadKind.VIDEO -> "Video"
-            com.example.ytdl.download.DownloadKind.AUDIO_MP3 -> "MP3"
-            com.example.ytdl.download.DownloadKind.AUDIO_ORIGINAL -> "Audio"
+            com.example.uplay.download.DownloadKind.VIDEO -> "Video"
+            com.example.uplay.download.DownloadKind.AUDIO_MP3 -> "MP3"
+            com.example.uplay.download.DownloadKind.AUDIO_ORIGINAL -> "Audio"
         }
         val uploader = if (task.uploader.isNotBlank()) " • ${task.uploader}" else ""
         holder.tvMeta.text = "$kindStr$uploader"
@@ -287,22 +287,22 @@ class HistoryAdapter(
         } else -1
         
         val stateColor = when (task.state) {
-            com.example.ytdl.download.DownloadState.COMPLETED -> 0xFF4CAF50
-            com.example.ytdl.download.DownloadState.FAILED -> 0xFFF44336
-            com.example.ytdl.download.DownloadState.DOWNLOADING, com.example.ytdl.download.DownloadState.CONVERTING -> 0xFF2196F3
-            com.example.ytdl.download.DownloadState.PAUSED -> 0xFFFF9800
-            com.example.ytdl.download.DownloadState.QUEUED -> 0xFF9E9E9E
-            com.example.ytdl.download.DownloadState.CANCELED -> 0xFF757575
+            com.example.uplay.download.DownloadState.COMPLETED -> 0xFF4CAF50
+            com.example.uplay.download.DownloadState.FAILED -> 0xFFF44336
+            com.example.uplay.download.DownloadState.DOWNLOADING, com.example.uplay.download.DownloadState.CONVERTING -> 0xFF2196F3
+            com.example.uplay.download.DownloadState.PAUSED -> 0xFFFF9800
+            com.example.uplay.download.DownloadState.QUEUED -> 0xFF9E9E9E
+            com.example.uplay.download.DownloadState.CANCELED -> 0xFF757575
         }
         
         val progressText = when (task.state) {
-            com.example.ytdl.download.DownloadState.COMPLETED -> "Selesai"
-            com.example.ytdl.download.DownloadState.FAILED -> "Gagal: ${task.message.removePrefix("Gagal: ")}"
-            com.example.ytdl.download.DownloadState.CANCELED -> "Dibatalkan"
-            com.example.ytdl.download.DownloadState.PAUSED -> if (pct >= 0) "Dijeda $pct%" else "Dijeda"
-            com.example.ytdl.download.DownloadState.QUEUED -> "Menunggu..."
-            com.example.ytdl.download.DownloadState.DOWNLOADING -> if (pct >= 0) "Mengunduh $pct%" else "Mengunduh..."
-            com.example.ytdl.download.DownloadState.CONVERTING -> if (task.message.contains("%")) task.message else "Mengonversi..."
+            com.example.uplay.download.DownloadState.COMPLETED -> "Selesai"
+            com.example.uplay.download.DownloadState.FAILED -> "Gagal: ${task.message.removePrefix("Gagal: ")}"
+            com.example.uplay.download.DownloadState.CANCELED -> "Dibatalkan"
+            com.example.uplay.download.DownloadState.PAUSED -> if (pct >= 0) "Dijeda $pct%" else "Dijeda"
+            com.example.uplay.download.DownloadState.QUEUED -> "Menunggu..."
+            com.example.uplay.download.DownloadState.DOWNLOADING -> if (pct >= 0) "Mengunduh $pct%" else "Mengunduh..."
+            com.example.uplay.download.DownloadState.CONVERTING -> if (task.message.contains("%")) task.message else "Mengonversi..."
         }
         holder.tvProgress.text = progressText
         holder.tvProgress.setTextColor(stateColor.toInt())
@@ -316,7 +316,7 @@ class HistoryAdapter(
         holder.divider.visibility = if (position == items.size - 1) View.GONE else View.VISIBLE
     }
 
-    private fun setupActionButtons(holder: VH, task: com.example.ytdl.download.DownloadTask) {
+    private fun setupActionButtons(holder: VH, task: com.example.uplay.download.DownloadTask) {
         val ctx = holder.itemView.context
         
         // Reset all buttons
@@ -325,9 +325,9 @@ class HistoryAdapter(
         holder.btnAction3.visibility = View.GONE
         
         when (task.state) {
-            com.example.ytdl.download.DownloadState.DOWNLOADING, 
-            com.example.ytdl.download.DownloadState.QUEUED,
-            com.example.ytdl.download.DownloadState.CONVERTING -> {
+            com.example.uplay.download.DownloadState.DOWNLOADING, 
+            com.example.uplay.download.DownloadState.QUEUED,
+            com.example.uplay.download.DownloadState.CONVERTING -> {
                 // Pause, Cancel
                 holder.btnAction1.apply {
                     visibility = View.VISIBLE
@@ -344,7 +344,7 @@ class HistoryAdapter(
                     contentDescription = "Batal"
                 }
             }
-            com.example.ytdl.download.DownloadState.PAUSED -> {
+            com.example.uplay.download.DownloadState.PAUSED -> {
                 // Resume, Cancel
                 holder.btnAction1.apply {
                     visibility = View.VISIBLE
@@ -361,7 +361,7 @@ class HistoryAdapter(
                     contentDescription = "Batal"
                 }
             }
-            com.example.ytdl.download.DownloadState.FAILED -> {
+            com.example.uplay.download.DownloadState.FAILED -> {
                 // Retry, Remove
                 holder.btnAction1.apply {
                     visibility = View.VISIBLE
@@ -378,7 +378,7 @@ class HistoryAdapter(
                     contentDescription = "Hapus"
                 }
             }
-            com.example.ytdl.download.DownloadState.COMPLETED -> {
+            com.example.uplay.download.DownloadState.COMPLETED -> {
                 // Open file, Remove
                 holder.btnAction1.apply {
                     visibility = View.VISIBLE
@@ -395,7 +395,7 @@ class HistoryAdapter(
                     contentDescription = "Hapus"
                 }
             }
-            com.example.ytdl.download.DownloadState.CANCELED -> {
+            com.example.uplay.download.DownloadState.CANCELED -> {
                 // Remove only
                 holder.btnAction1.apply {
                     visibility = View.VISIBLE

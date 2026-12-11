@@ -1,4 +1,4 @@
-package com.example.ytdl
+package com.example.uplay
 
 import android.Manifest
 import android.content.Context
@@ -23,12 +23,12 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
-import com.example.ytdl.databinding.ActivityMainBinding
-import com.example.ytdl.download.DownloadService
-import com.example.ytdl.download.DownloadState
-import com.example.ytdl.download.HistoryStore
-import com.example.ytdl.extractor.Extractor
-import com.example.ytdl.extractor.VideoItem
+import com.example.uplay.databinding.ActivityMainBinding
+import com.example.uplay.download.DownloadService
+import com.example.uplay.download.DownloadState
+import com.example.uplay.download.HistoryStore
+import com.example.uplay.extractor.Extractor
+import com.example.uplay.extractor.VideoItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -126,7 +126,7 @@ class MainActivity : AppCompatActivity() {
         if (!file.exists()) return
         val text = runCatching { file.readText() }.getOrNull().orEmpty()
         if (text.isBlank()) return
-        val prefs = getSharedPreferences("ytdl_misc", Context.MODE_PRIVATE)
+        val prefs = getSharedPreferences("uplay_misc", Context.MODE_PRIVATE)
         val hash = text.hashCode()
         if (prefs.getInt("last_shown_crash_hash", 0) == hash) return
 
@@ -144,7 +144,7 @@ class MainActivity : AppCompatActivity() {
     private fun shareCrash(text: String) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "YTDL crash report")
+            putExtra(Intent.EXTRA_SUBJECT, "Uplay crash report")
             putExtra(Intent.EXTRA_TEXT, text)
         }
         runCatching { startActivity(Intent.createChooser(send, "Bagikan laporan error")) }
@@ -152,7 +152,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun copyCrash(text: String) {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-        cm?.setPrimaryClip(android.content.ClipData.newPlainText("YTDL crash", text))
+        cm?.setPrimaryClip(android.content.ClipData.newPlainText("Uplay crash", text))
         Toast.makeText(this, "Laporan error disalin", Toast.LENGTH_SHORT).show()
     }
 

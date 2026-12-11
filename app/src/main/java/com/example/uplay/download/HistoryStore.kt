@@ -1,4 +1,4 @@
-package com.example.ytdl.download
+package com.example.uplay.download
 
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -7,7 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object HistoryStore {
-    private const val PREF = "ytdl_history"
+    private const val PREF = "uplay_history"
     private const val KEY_SEARCH = "search_history"
     private const val KEY_DOWNLOADS = "download_history"
     private const val MAX_SEARCH = 20

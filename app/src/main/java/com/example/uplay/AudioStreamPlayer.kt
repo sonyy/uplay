@@ -1,4 +1,4 @@
-package com.example.ytdl
+package com.example.uplay
 
 import android.content.Context
 import android.content.Intent

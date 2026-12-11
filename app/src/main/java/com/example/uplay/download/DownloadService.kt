@@ -1,4 +1,4 @@
-package com.example.ytdl.download
+package com.example.uplay.download
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -19,12 +19,12 @@ import android.provider.MediaStore
 import android.provider.DocumentsContract
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import com.example.ytdl.R
-import com.example.ytdl.AudioCache
-import com.example.ytdl.AudioToMp3Converter
-import com.example.ytdl.PlaylistEntry
-import com.example.ytdl.SettingsActivity
-import com.example.ytdl.extractor.Extractor
+import com.example.uplay.R
+import com.example.uplay.AudioCache
+import com.example.uplay.AudioToMp3Converter
+import com.example.uplay.PlaylistEntry
+import com.example.uplay.SettingsActivity
+import com.example.uplay.extractor.Extractor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -491,10 +491,10 @@ class DownloadService : Service() {
     }
 
     companion object {
-        const val ACTION_START = "com.example.ytdl.download.START"
-        const val ACTION_PAUSE = "com.example.ytdl.download.PAUSE"
-        const val ACTION_RESUME = "com.example.ytdl.download.RESUME"
-        const val ACTION_CANCEL = "com.example.ytdl.download.CANCEL"
+        const val ACTION_START = "com.example.uplay.download.START"
+        const val ACTION_PAUSE = "com.example.uplay.download.PAUSE"
+        const val ACTION_RESUME = "com.example.uplay.download.RESUME"
+        const val ACTION_CANCEL = "com.example.uplay.download.CANCEL"
         const val EXTRA_TASK_JSON = "task_json"
         const val EXTRA_ID = "task_id"
         private const val CHANNEL_ID = "downloads"

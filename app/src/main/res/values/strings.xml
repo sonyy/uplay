@@ -1,11 +1,11 @@
 <resources>
-    <string name="app_name">YTDL</string>
+    <string name="app_name">Uplay</string>
     <string name="settings">Pengaturan</string>
     <string name="download_history">Riwayat Download</string>
     <string name="clear_completed">Hapus yang selesai</string>
     <string name="pick_folder">Pilih Folder</string>
     <string name="current_save_path">Lokasi simpan saat ini</string>
-    <string name="default_save_path">Default (Downloads/YTDL)</string>
+    <string name="default_save_path">Default (Downloads/Uplay)</string>
     <string name="reset_to_default">Kembalikan ke Default</string>
     <string name="no_history">Belum ada riwayat</string>
 </resources>

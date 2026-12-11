@@ -1,4 +1,4 @@
-package com.example.ytdl.extractor
+package com.example.uplay.extractor
 
 import android.content.Context
 import okhttp3.OkHttpClient

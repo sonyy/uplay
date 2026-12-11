@@ -13,5 +13,5 @@ dependencyResolutionManagement {
         maven { url = uri("https://jitpack.io") }
     }
 }
-rootProject.name = "YTDL"
+rootProject.name = "Uplay"
 include(":app")

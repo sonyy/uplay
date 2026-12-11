@@ -1,4 +1,4 @@
-package com.example.ytdl
+package com.example.uplay
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -62,14 +62,14 @@ class ExoPlaybackService : Service() {
     companion object {
         @Volatile var playGeneration = 0L
         @Volatile var paused = false
-        const val ACTION_PLAY_INDEX = "com.example.ytdl.playback.PLAY_INDEX"
-        const val ACTION_PLAY_URL = "com.example.ytdl.playback.PLAY_URL"
-        const val ACTION_PAUSE = "com.example.ytdl.playback.PAUSE"
-        const val ACTION_RESUME = "com.example.ytdl.playback.RESUME"
-        const val ACTION_NEXT = "com.example.ytdl.playback.NEXT"
-        const val ACTION_PREV = "com.example.ytdl.playback.PREV"
-        const val ACTION_STOP = "com.example.ytdl.playback.STOP"
-        const val ACTION_SEEK = "com.example.ytdl.playback.SEEK"
+        const val ACTION_PLAY_INDEX = "com.example.uplay.playback.PLAY_INDEX"
+        const val ACTION_PLAY_URL = "com.example.uplay.playback.PLAY_URL"
+        const val ACTION_PAUSE = "com.example.uplay.playback.PAUSE"
+        const val ACTION_RESUME = "com.example.uplay.playback.RESUME"
+        const val ACTION_NEXT = "com.example.uplay.playback.NEXT"
+        const val ACTION_PREV = "com.example.uplay.playback.PREV"
+        const val ACTION_STOP = "com.example.uplay.playback.STOP"
+        const val ACTION_SEEK = "com.example.uplay.playback.SEEK"
         const val EXTRA_INDEX = "index"
         const val EXTRA_VIDEO_URL = "video_url"
         const val EXTRA_TITLE = "title"
@@ -133,7 +133,7 @@ class ExoPlaybackService : Service() {
                 })
             }
 
-        mediaSession = MediaSession(this, "ytdl").apply {
+        mediaSession = MediaSession(this, "uplay").apply {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() { exoPlayer?.playWhenReady = true }
                 override fun onPause() { exoPlayer?.pause() }

@@ -1,4 +1,4 @@
-package com.example.ytdl
+package com.example.uplay
 
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -7,15 +7,15 @@ import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
-import com.example.ytdl.databinding.SheetDownloadBinding
-import com.example.ytdl.download.DownloadKind
-import com.example.ytdl.download.DownloadService
-import com.example.ytdl.download.DownloadTask
-import com.example.ytdl.extractor.AudioOption
-import com.example.ytdl.extractor.preferredOriginalIndex
-import com.example.ytdl.extractor.Extractor
-import com.example.ytdl.extractor.StreamBundle
-import com.example.ytdl.extractor.VideoOption
+import com.example.uplay.databinding.SheetDownloadBinding
+import com.example.uplay.download.DownloadKind
+import com.example.uplay.download.DownloadService
+import com.example.uplay.download.DownloadTask
+import com.example.uplay.extractor.AudioOption
+import com.example.uplay.extractor.preferredOriginalIndex
+import com.example.uplay.extractor.Extractor
+import com.example.uplay.extractor.StreamBundle
+import com.example.uplay.extractor.VideoOption
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

@@ -1,4 +1,4 @@
-# YTDL (Android)
+# Uplay (Android)
 
 Aplikasi Android sederhana untuk:
 - Search video YouTube
@@ -22,15 +22,15 @@ Aplikasi Android sederhana untuk:
 - Klik channel untuk lihat halaman channel + video-video channel
 - Load more video channel
 - Pilih kualitas video/audio
-- Download video ke `Download/YTDL/`
-- Download & convert audio ke MP3 ke `Download/YTDL/`
+- Download video ke `Download/Uplay/`
+- Download & convert audio ke MP3 ke `Download/Uplay/`
 - Opsi simpan audio file asli (tanpa convert)
 
 ## Build
 Project ini adalah project Gradle Android (Kotlin).
 
 ### Opsi 1: Android Studio (disarankan)
-1. Buka folder `ytdl-android` di Android Studio.
+1. Buka folder `uplay-android` di Android Studio.
 2. Biarkan Gradle sync.
 3. Build APK: `Build > Build Bundle(s) / APK(s) > Build APK(s)`.
 
@@ -48,8 +48,8 @@ APK output: `app/build/outputs/apk/debug/app-debug.apk`
 - Konversi MP3 membutuhkan codec audio yang didukung perangkat untuk decode sumber (umumnya AAC/Opus/WebM didukung di perangkat modern).
 
 ## Struktur penting
-- `app/src/main/java/com/example/ytdl/extractor/Extractor.kt` - wrapper NewPipeExtractor
-- `app/src/main/java/com/example/ytdl/MainActivity.kt` - search UI
-- `app/src/main/java/com/example/ytdl/ChannelActivity.kt` - channel + videos
-- `app/src/main/java/com/example/ytdl/DownloadBottomSheet.kt` - pilih kualitas & download
-- `app/src/main/java/com/example/ytdl/AudioToMp3Converter.kt` - decode + encode MP3 lokal
+- `app/src/main/java/com/example/uplay/extractor/Extractor.kt` - wrapper NewPipeExtractor
+- `app/src/main/java/com/example/uplay/MainActivity.kt` - search UI
+- `app/src/main/java/com/example/uplay/ChannelActivity.kt` - channel + videos
+- `app/src/main/java/com/example/uplay/DownloadBottomSheet.kt` - pilih kualitas & download
+- `app/src/main/java/com/example/uplay/AudioToMp3Converter.kt` - decode + encode MP3 lokal

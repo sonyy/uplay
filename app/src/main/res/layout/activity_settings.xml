@@ -36,7 +36,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Pilih folder untuk menyimpan hasil download video/MP3. Secara default file disimpan di Downloads/YTDL"
+                android:text="Pilih folder untuk menyimpan hasil download video/MP3. Secara default file disimpan di Downloads/Uplay"
                 android:textColor="#8A93A3"
                 android:textSize="13sp"
                 android:layout_marginBottom="16dp" />
@@ -60,7 +60,7 @@
                     android:id="@+id/tvCurrentPath"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Default (Downloads/YTDL)"
+                    android:text="Default (Downloads/Uplay)"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
                     android:layout_marginBottom="16dp" />
