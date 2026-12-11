@@ -185,16 +185,27 @@ object AudioPrefetcher {
 
     // Resolve a playable stream URL for ExoPlayer progressive streaming.
     // Returns existing cached streamUrl if present and trusted, otherwise resolves fresh.
-    fun resolveUrlForStreaming(app: Context, entry: PlaylistEntry): String? {
+    fun resolveUrlForStreaming(app: Context, entry: PlaylistEntry, forceRefresh: Boolean = false): String? {
         var e = PlaylistStore.entries(app).firstOrNull { it.videoUrl == entry.videoUrl } ?: entry
-        if (!e.streamUrl.isNullOrBlank()) {
+        val cachedUrl = e.streamUrl
+        if (!forceRefresh && !cachedUrl.isNullOrBlank()) {
             val needsRefresh = e.trackType != null && e.trackType != "ORIGINAL"
-            if (!needsRefresh) return e.streamUrl
+            // Never reuse a signed googlevideo URL that is (nearly) expired: that is the
+            // intermittent source of the HTTP 403 "Gagal memuat audio" errors.
+            if (!needsRefresh && !isStreamUrlExpired(cachedUrl)) return cachedUrl
         }
         val chosen = resolvePreferred(e.videoUrl) ?: return e.streamUrl
         val url = chosen.url ?: return e.streamUrl
         PlaylistStore.updateStreamUrl(app, e.videoUrl, url, chosen.locale, chosen.trackType, chosen.formatSuffix)
         return url
+    }
+
+    // Signed googlevideo URLs carry an "expire" epoch (seconds). Treat one within 5 minutes
+    // of expiry as already dead so we resolve a fresh URL before playback starts.
+    private fun isStreamUrlExpired(url: String): Boolean {
+        val match = Regex("[?&]expire=(\\d+)").find(url) ?: return false
+        val expireAt = match.groupValues[1].toLongOrNull() ?: return false
+        return System.currentTimeMillis() / 1000L + 300L >= expireAt
     }
 
     private suspend fun downloadToCache(app: Context, original: PlaylistEntry): File? {

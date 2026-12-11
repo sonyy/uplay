@@ -11,7 +11,10 @@ import java.util.concurrent.TimeUnit
 
 object AudioCache {
     private const val DIR = "audio_cache"
-    private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36"
+    // Shared with ExoPlaybackService so streaming and download requests present the same
+    // browser-style User-Agent (googlevideo 403s the default OkHttp UA).
+    internal const val USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -83,6 +86,8 @@ object AudioCache {
         val req = Request.Builder()
             .url(streamUrl)
             .header("User-Agent", USER_AGENT)
+            .header("Referer", "https://www.youtube.com/")
+            .header("Origin", "https://www.youtube.com")
             .header("Accept", "*/*")
             .build()
         val call = client.newCall(req)

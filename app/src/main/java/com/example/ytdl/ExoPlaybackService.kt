@@ -92,6 +92,9 @@ class ExoPlaybackService : Service() {
     @Volatile
     private var advanceScheduled = false
 
+    @Volatile
+    private var retriedGeneration: Long = -1
+
     override fun onCreate() {
         super.onCreate()
         ensureChannel()
@@ -101,7 +104,18 @@ class ExoPlaybackService : Service() {
             .readTimeout(60, TimeUnit.SECONDS)
             .build()
 
+        // googlevideo returns HTTP 403 when the request carries OkHttp's default
+        // "okhttp/x" User-Agent. Send a browser-style UA + referer/origin so
+        // progressive audio streaming is accepted (matches AudioCache's download UA).
         val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
+            .setDefaultRequestProperties(
+                mapOf(
+                    "User-Agent" to AudioCache.USER_AGENT,
+                    "Referer" to "https://www.youtube.com/",
+                    "Origin" to "https://www.youtube.com",
+                    "Accept" to "*/*"
+                )
+            )
 
         val mediaSourceFactory = ProgressiveMediaSource.Factory(dataSourceFactory)
 
@@ -173,6 +187,60 @@ class ExoPlaybackService : Service() {
         if (currentGen != playGeneration) return
         CrashLogger.log(applicationContext, error, "exoplayer error")
         val msg = error.message ?: "Unknown error"
+
+        // A 403 from googlevideo almost always means the resolved signed URL expired.
+        // Re-resolve once and retry instead of killing playback on the first transient failure.
+        val http403 = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)
+            ?.responseCode == 403
+        if (http403 && retriedGeneration != currentGen) {
+            retriedGeneration = currentGen
+            val entry = PlaylistStore.current(applicationContext)
+            if (entry != null) {
+                publishState(
+                    isLoading = true,
+                    isPlaying = false,
+                    title = entry.title,
+                    videoUrl = entry.videoUrl,
+                    isPaused = false
+                )
+                scope.launch {
+                    val fresh = runCatching {
+                        withTimeoutOrNull(20_000L) {
+                            kotlinx.coroutines.withContext(Dispatchers.IO) {
+                                AudioPrefetcher.resolveUrlForStreaming(
+                                    applicationContext,
+                                    entry,
+                                    forceRefresh = true
+                                )
+                            }
+                        }
+                    }.getOrNull()
+                    if (currentGen != playGeneration) return@launch
+                    if (!fresh.isNullOrBlank()) {
+                        withContext(Dispatchers.Main) {
+                            if (currentGen == playGeneration) {
+                                runCatching {
+                                    exoPlayer?.setMediaItem(MediaItem.fromUri(fresh))
+                                    exoPlayer?.prepare()
+                                    exoPlayer?.playWhenReady = true
+                                }.onFailure { t ->
+                                    CrashLogger.log(applicationContext, t, "retry play")
+                                }
+                            }
+                        }
+                        return@launch
+                    }
+                    withContext(Dispatchers.Main) {
+                        if (currentGen == playGeneration) {
+                            publishError("Gagal memutar audio: $msg")
+                            stopSelf()
+                        }
+                    }
+                }
+                return
+            }
+        }
+
         publishError("Gagal memutar audio: $msg")
         stopSelf()
     }
@@ -261,6 +329,7 @@ class ExoPlaybackService : Service() {
         val appCtx = applicationContext
         currentGen = ++playGeneration
         advanceScheduled = false
+        retriedGeneration = -1
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
 
@@ -445,7 +514,17 @@ class ExoPlaybackService : Service() {
     }
 
     private fun publishError(message: String) {
-        PlaybackStateHolder.state.value = PlaybackUiState(error = message)
+        val entry = PlaylistStore.current(applicationContext)
+        val prev = PlaybackStateHolder.state.value
+        PlaybackStateHolder.state.value = PlaybackUiState(
+            isLoading = false,
+            isPlaying = false,
+            isPaused = false,
+            title = prev.title.ifBlank { entry?.title ?: "Audio" },
+            videoUrl = prev.videoUrl ?: entry?.videoUrl,
+            uploader = prev.uploader.ifBlank { entry?.uploader.orEmpty() },
+            error = message
+        )
     }
 
     private fun updateMetadata(entry: PlaylistEntry, durationMs: Int) {

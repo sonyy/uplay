@@ -69,10 +69,13 @@ class PlayerPanelView @JvmOverloads constructor(
         playPauseButton.setOnClickListener {
             val st = PlaybackStateHolder.state.value
             if (st.videoUrl == null) {
-                val idx = PlaylistStore.currentIndex(context).takeIf { it >= 0 } ?: 0
-                if (PlaylistStore.entries(context).isNotEmpty()) {
-                    AudioStreamPlayerFacade.playIndex(context, idx)
-                }
+                retryCurrent()
+                return@setOnClickListener
+            }
+            // After an error the service has stopped; tapping play should restart the
+            // track instead of sending a resume to a dead service.
+            if (st.error != null && !st.isPlaying && !st.isLoading) {
+                retryCurrent()
                 return@setOnClickListener
             }
             if (st.isPlaying) AudioStreamPlayerFacade.pause(context)
@@ -98,6 +101,13 @@ class PlayerPanelView @JvmOverloads constructor(
                 seekBar?.let { AudioStreamPlayerFacade.seekTo(context, it.progress) }
             }
         })
+    }
+
+    private fun retryCurrent() {
+        val idx = PlaylistStore.currentIndex(context).takeIf { it >= 0 } ?: 0
+        if (PlaylistStore.entries(context).isNotEmpty()) {
+            AudioStreamPlayerFacade.playIndex(context, idx)
+        }
     }
 
     private fun formatTime(ms: Int): String {
