@@ -9,3 +9,7 @@ local.properties
 captures/
 .externalNativeBuild/
 .cxx/
+crash-server/config.local.json
+crash-server/crash-reports.jsonl
+crash-server/last-crash.txt
+crash-server/server.log

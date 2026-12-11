@@ -8,8 +8,17 @@ import com.example.ytdl.extractor.Extractor
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        installCrashHandler()
         Extractor.init(this)
         clearInitialHistoryOnce()
+    }
+
+    private fun installCrashHandler() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching { CrashLogger.log(this, throwable, "uncaught on ${thread.name}") }
+            previous?.uncaughtException(thread, throwable)
+        }
     }
 
     private fun clearInitialHistoryOnce() {

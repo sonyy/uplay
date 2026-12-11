@@ -22,6 +22,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.common.PlaybackException
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,7 +38,12 @@ import okhttp3.OkHttpClient
 @UnstableApi
 class ExoPlaybackService : Service() {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val crashHandler = CoroutineExceptionHandler { _, t ->
+        CrashLogger.log(applicationContext, t, "playback coroutine")
+        runCatching { publishError("Gagal memutar: ${t.message ?: t.javaClass.simpleName}") }
+        runCatching { stopSelf() }
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + crashHandler)
     private var exoPlayer: ExoPlayer? = null
     private var mediaSession: MediaSession? = null
     private val tickerHandler = Handler(Looper.getMainLooper())
@@ -275,8 +282,9 @@ class ExoPlaybackService : Service() {
                 exoPlayer?.setMediaItem(mediaItem)
                 exoPlayer?.prepare()
                 exoPlayer?.playWhenReady = true
-            } catch (e: Exception) {
-                publishError("Gagal memuat audio: ${e.message}")
+            } catch (t: Throwable) {
+                CrashLogger.log(appCtx, t, "local playback")
+                publishError("Gagal memuat audio: ${t.message ?: t.javaClass.simpleName}")
                 stopSelf()
             }
             return
@@ -319,9 +327,11 @@ class ExoPlaybackService : Service() {
                     scope.launch { runCatching { AudioPrefetcher.ensureCached(appCtx, refreshedEntry, foreground = false) } }
                     return@launch
                 }
-            } catch (e: Exception) {
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
                 if (currentGen == playGeneration) {
-                    publishError("Gagal memuat audio: ${e.message}")
+                    CrashLogger.log(appCtx, t, "resolve/stream")
+                    publishError("Gagal memuat audio: ${t.message ?: t.javaClass.simpleName}")
                     stopSelf()
                 }
                 return@launch

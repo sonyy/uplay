@@ -5,6 +5,7 @@ import com.example.ytdl.extractor.AudioOption
 import com.example.ytdl.extractor.Extractor
 import com.example.ytdl.extractor.preferOriginalLanguage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +27,10 @@ object AudioPrefetcher {
 
     private const val PARALLEL_BACKGROUND = 4
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val crashHandler = CoroutineExceptionHandler { _, t ->
+        CrashLogger.log(null, t, "audio prefetch")
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + crashHandler)
     private val backgroundGate = Semaphore(PARALLEL_BACKGROUND)
     private val lock = Any()
 

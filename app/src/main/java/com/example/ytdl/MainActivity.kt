@@ -121,6 +121,42 @@ class MainActivity : AppCompatActivity() {
         binding.emptyState.text = "Cari video YouTube lalu download MP3/video.\nTanpa API key, tanpa layanan berbayar."
         resumeIncompleteDownloads()
         updateSavePathDisplay()
+        binding.root.post { showLastCrashIfAny() }
+    }
+
+    private fun showLastCrashIfAny() {
+        val file = java.io.File(filesDir, "crash.txt")
+        if (!file.exists()) return
+        val text = runCatching { file.readText() }.getOrNull().orEmpty()
+        if (text.isBlank()) return
+        val prefs = getSharedPreferences("ytdl_misc", Context.MODE_PRIVATE)
+        val hash = text.hashCode()
+        if (prefs.getInt("last_shown_crash_hash", 0) == hash) return
+
+        val preview = text.lineSequence().take(8).joinToString("\n").take(700)
+        AlertDialog.Builder(this)
+            .setTitle("Error terakhir")
+            .setMessage(preview)
+            .setPositiveButton("Bagikan") { _, _ -> shareCrash(text) }
+            .setNeutralButton("Salin") { _, _ -> copyCrash(text) }
+            .setNegativeButton("Tutup", null)
+            .setOnDismissListener { prefs.edit().putInt("last_shown_crash_hash", hash).apply() }
+            .show()
+    }
+
+    private fun shareCrash(text: String) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "YTDL crash report")
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        runCatching { startActivity(Intent.createChooser(send, "Bagikan laporan error")) }
+    }
+
+    private fun copyCrash(text: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        cm?.setPrimaryClip(android.content.ClipData.newPlainText("YTDL crash", text))
+        Toast.makeText(this, "Laporan error disalin", Toast.LENGTH_SHORT).show()
     }
 
     private fun updateSavePathDisplay() {

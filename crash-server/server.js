@@ -1,0 +1,78 @@
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+function loadConfig() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(__dirname, 'config.local.json'), 'utf8'));
+  } catch (_) {
+    return {};
+  }
+}
+
+const cfg = loadConfig();
+const PORT = Number(process.env.PORT || cfg.port);
+const TOKEN = process.env.CRASH_TOKEN || cfg.token;
+const FILE = path.join(__dirname, 'crash-reports.jsonl');
+const MAX_BODY = 256 * 1024;
+
+if (!PORT || !TOKEN) {
+  console.error('missing config: create crash-server/config.local.json with {"port":<n>,"token":"<secret>"}');
+  process.exit(1);
+}
+
+const server = http.createServer((req, res) => {
+  if (req.method === 'GET' && req.url === '/health') {
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.end('ok');
+    return;
+  }
+
+  if (req.method === 'POST' && req.url === '/crash') {
+    if (req.headers['x-ytdl-token'] !== TOKEN) {
+      res.writeHead(401, { 'content-type': 'text/plain' });
+      res.end('unauthorized');
+      return;
+    }
+
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > MAX_BODY) {
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      const body = Buffer.concat(chunks).toString('utf8');
+      const record = {
+        receivedAt: new Date().toISOString(),
+        ip: req.headers['x-forwarded-for'] || req.socket.remoteAddress,
+        bytes: body.length,
+        body,
+      };
+      try {
+        fs.appendFileSync(FILE, JSON.stringify(record) + '\n');
+        fs.writeFileSync(path.join(__dirname, 'last-crash.txt'), body);
+        console.log(`[crash] ${record.receivedAt} ${record.ip} ${record.bytes}b`);
+        res.writeHead(200, { 'content-type': 'text/plain' });
+        res.end('ok');
+      } catch (e) {
+        console.error('[crash] write failed', e.message);
+        res.writeHead(500, { 'content-type': 'text/plain' });
+        res.end('error');
+      }
+    });
+    return;
+  }
+
+  res.writeHead(404, { 'content-type': 'text/plain' });
+  res.end('not found');
+});
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`ytdl crash-report server listening on 0.0.0.0:${PORT}`);
+  console.log(`reports file: ${FILE}`);
+});
