@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -87,4 +88,18 @@ dependencies {
 
     // Pure-Java MP3 encoder (LAME port) for "convert to MP3" without external service
     implementation(files("libs/jump3r.jar"))
+}
+
+val copyDebugApkToHome by tasks.registering {
+    outputs.upToDateWhen { false }
+    doLast {
+        val apk = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk").get().asFile
+        if (apk.exists()) {
+            apk.copyTo(File(System.getProperty("user.home"), "YTDL-debug.apk"), overwrite = true)
+        }
+    }
+}
+
+tasks.matching { it.name == "assembleDebug" }.configureEach {
+    finalizedBy(copyDebugApkToHome)
 }
