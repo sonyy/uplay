@@ -171,6 +171,7 @@ class ExoPlaybackService : Service() {
 
     private fun onExoPlayerError(error: PlaybackException) {
         if (currentGen != playGeneration) return
+        CrashLogger.log(applicationContext, error, "exoplayer error")
         val msg = error.message ?: "Unknown error"
         publishError("Gagal memutar audio: $msg")
         stopSelf()
@@ -317,8 +318,9 @@ class ExoPlaybackService : Service() {
                                 exoPlayer?.setMediaItem(mediaItem)
                                 exoPlayer?.prepare()
                                 exoPlayer?.playWhenReady = true
-                            } catch (e: Exception) {
-                                publishError("Gagal memuat audio: ${e.message}")
+                            } catch (t: Throwable) {
+                                CrashLogger.log(appCtx, t, "stream setMediaItem")
+                                publishError("Gagal memuat audio: ${t.message ?: t.javaClass.simpleName}")
                                 stopSelf()
                             }
                         }
@@ -348,6 +350,7 @@ class ExoPlaybackService : Service() {
             if (currentGen != playGeneration) return@launch
             val ready = file ?: AudioCache.existing(appCtx, entry)
             if (ready == null) {
+                CrashLogger.log(appCtx, IllegalStateException("Audio download failed: ${entry.videoUrl}"), "download failed")
                 publishError("Gagal mengunduh audio")
                 stopSelf()
                 return@launch
@@ -361,8 +364,9 @@ class ExoPlaybackService : Service() {
                         .setArtist(refreshed.uploader)
                         .build())
                     .build()
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 if (currentGen == playGeneration) {
+                    CrashLogger.log(appCtx, e, "local media item")
                     publishError("Gagal memuat audio: ${e.message}")
                     stopSelf()
                 }
@@ -374,7 +378,8 @@ class ExoPlaybackService : Service() {
                         exoPlayer?.setMediaItem(mediaItem)
                         exoPlayer?.prepare()
                         exoPlayer?.playWhenReady = true
-                    } catch (e: Exception) {
+                    } catch (e: Throwable) {
+                        CrashLogger.log(appCtx, e, "setMediaItem")
                         publishError("Gagal memuat audio: ${e.message}")
                         stopSelf()
                     }

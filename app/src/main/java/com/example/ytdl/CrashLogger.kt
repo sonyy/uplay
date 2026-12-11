@@ -10,6 +10,8 @@ import java.util.Locale
 
 object CrashLogger {
     private const val TAG = "YTDL"
+    private const val PENDING_DIR = "pending-crashes"
+    private const val MAX_PENDING = 20
 
     @Volatile
     private var lastHash: Int = 0
@@ -39,9 +41,24 @@ object CrashLogger {
                 appendLine(throwable.stackTraceToString())
             }
 
-            CrashReporter.send(text)
+            val app = context?.applicationContext
+            var pending: File? = null
+            if (app != null) {
+                runCatching {
+                    val dir = File(app.filesDir, PENDING_DIR).apply { mkdirs() }
+                    val existing = dir.listFiles()
+                    if (existing != null && existing.size >= MAX_PENDING) {
+                        existing.sortedBy { it.name }
+                            .take(existing.size - MAX_PENDING + 1)
+                            .forEach { it.delete() }
+                    }
+                    pending = File(dir, "crash-$now-$hash.txt").apply { writeText(text) }
+                }
+            }
 
-            val app = context?.applicationContext ?: return
+            CrashReporter.send(text, pending)
+
+            if (app == null) return
             runCatching { File(app.filesDir, "crash.txt").writeText(text) }
             runCatching {
                 val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(now))
