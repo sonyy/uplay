@@ -215,12 +215,17 @@ object AudioPrefetcher {
         // Re-resolve only if we don't have a streamUrl yet (first play) OR if we know the
         // cached track is explicitly NOT original (dub/descriptive/secondary).
         // If trackType is null (unknown), don't re-resolve - trust the existing streamUrl.
-        val shouldReResolve = entry.streamUrl.isNullOrBlank() || (entry.trackType != null && entry.trackType != "ORIGINAL")
+        val shouldReResolve = entry.streamUrl.isNullOrBlank() ||
+            (entry.trackType != null && entry.trackType != "ORIGINAL") ||
+            (entry.streamUrl != null && com.example.uplay.extractor.isSignedStreamExpired(entry.streamUrl!!, System.currentTimeMillis() / 1000L)) ||
+            !isValidHttpUrl(entry.streamUrl)
         if (shouldReResolve) {
             val chosen = resolvePreferred(entry.videoUrl)
             val chosenUrl = chosen?.url
-            if (!chosenUrl.isNullOrBlank() &&
-                (entry.streamUrl.isNullOrBlank() || chosen?.trackType == "ORIGINAL")
+            if (!chosenUrl.isNullOrBlank() && isValidHttpUrl(chosenUrl) &&
+                (entry.streamUrl.isNullOrBlank() || chosen?.trackType == "ORIGINAL" ||
+                    com.example.uplay.extractor.isSignedStreamExpired(entry.streamUrl ?: "", System.currentTimeMillis() / 1000L) ||
+                    !isValidHttpUrl(entry.streamUrl))
             ) {
                 PlaylistStore.updateStreamUrl(app, entry.videoUrl, chosenUrl, chosen?.locale, chosen?.trackType, chosen?.formatSuffix)
                 entry = PlaylistStore.entries(app).firstOrNull { it.videoUrl == entry.videoUrl } ?: entry

@@ -92,6 +92,8 @@ object AudioCache {
             .build()
         val call = client.newCall(req)
         calls[videoUrl] = call
+        var total = -1L
+        var written = 0L
         return try {
             call.execute().use { resp ->
                 if (!resp.isSuccessful) {
@@ -103,7 +105,7 @@ object AudioCache {
                     tmp.delete()
                     return null
                 }
-                val total = body.contentLength()
+                total = body.contentLength()
                 body.byteStream().use { input ->
                     tmp.outputStream().use { out ->
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
@@ -112,8 +114,9 @@ object AudioCache {
                         while (true) {
                             val read = input.read(buffer)
                             if (read < 0) break
-                            out.write(buffer, 0, read)
-                            done += read
+                                out.write(buffer, 0, read)
+                                done += read
+                                written += read
                             val now = System.nanoTime()
                             if (onProgress != null && (now - lastNotify > PROGRESS_INTERVAL_NS || read < buffer.size)) {
                                 lastNotify = now
@@ -123,7 +126,7 @@ object AudioCache {
                     }
                 }
             }
-            if (tmp.length() <= 0) {
+            if (tmp.length() <= 0 || (total > 0 && written != total)) {
                 tmp.delete()
                 return null
             }

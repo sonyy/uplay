@@ -283,7 +283,23 @@ class DownloadService : Service() {
                 task.message = "Mengunduh audio pendamping..."
                 saveAndNotify(task)
                 val audioPart = companionAudioPartFile(appCtx, task)
-                ensureCompanionAudio(appCtx, task, audioPart, rt)
+                var companionAttempt = 0
+                while (true) {
+                    companionAttempt++
+                    try {
+                        ensureCompanionAudio(appCtx, task, audioPart, rt)
+                        break
+                    } catch (_: PausedDownloadException) {
+                        throw PausedDownloadException()
+                    } catch (_: CancelledDownloadException) {
+                        throw CancelledDownloadException()
+                    } catch (_: Exception) {
+                        if (companionAttempt >= 3) throw IOException("Mengunduh audio pendamping gagal setelah beberapa kali. File video utuh.")
+                        task.companionAudioUrl = ""
+                        task.message = "Koneksi terputus, mencoba lagi audio pendamping..."
+                        saveAndNotify(task)
+                    }
+                }
                 task.message = "Menggabungkan video dan audio..."
                 saveAndNotify(task)
                 val muxed = File(appCtx.cacheDir, "mux_${task.id}.${muxOutputSuffix(task)}")
@@ -355,21 +371,28 @@ class DownloadService : Service() {
             task.companionAudioUrl = url
         }
         if (url.isBlank()) throw IOException("Link audio pendamping tidak tersedia")
-        val request = Request.Builder()
+        val resumeFromAudio = if (dest.exists()) dest.length() else 0L
+        val requestBuilder = Request.Builder()
             .url(url)
             .header("User-Agent", UA)
             .header("Accept", "*/*")
             .header("Accept-Encoding", "identity")
             .header("Referer", "https://www.youtube.com/")
             .header("Origin", "https://www.youtube.com")
-            .build()
+        if (resumeFromAudio > 0L) requestBuilder.header("Range", "bytes=$resumeFromAudio-")
+        val request = requestBuilder.build()
         client.newCall(request).execute().use { response ->
+            if (response.code == 416) {
+                if (dest.exists() && dest.length() > 0L) return
+                throw IOException("HTTP 416 ${response.message}")
+            }
             if (!(response.isSuccessful || response.code == 206)) {
                 throw IOException("HTTP ${response.code} ${response.message}")
             }
             val body = response.body ?: throw IOException("Respons kosong")
             dest.parentFile?.mkdirs()
-            dest.outputStream().use { outFile ->
+            val append = response.code == 206 && resumeFromAudio > 0L
+            java.io.FileOutputStream(dest, append).use { outFile ->
                 body.byteStream().use { input ->
                     val buf = ByteArray(256 * 1024)
                     while (true) {
