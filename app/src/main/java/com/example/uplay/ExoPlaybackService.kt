@@ -135,8 +135,8 @@ class ExoPlaybackService : Service() {
 
         mediaSession = MediaSession(this, "uplay").apply {
             setCallback(object : MediaSession.Callback() {
-                override fun onPlay() { exoPlayer?.playWhenReady = true }
-                override fun onPause() { exoPlayer?.pause() }
+                override fun onPlay() { resumePlaybackInternal() }
+                override fun onPause() { pausePlaybackInternal() }
                 override fun onSkipToNext() { playNext() }
                 override fun onSkipToPrevious() { playPrev() }
                 override fun onSeekTo(pos: Long) { exoPlayer?.seekTo(pos) }
@@ -171,16 +171,57 @@ class ExoPlaybackService : Service() {
     private fun onExoPlayerStateChanged(state: Int) {
         if (state == Player.STATE_BUFFERING) {
             publishState(isLoading = true, isPlaying = false)
+            syncSession(PlaybackState.STATE_BUFFERING)
         } else if (state == Player.STATE_READY) {
             if (paused) {
                 publishState(isLoading = false, isPlaying = false, isPaused = true)
+                syncSession(PlaybackState.STATE_PAUSED)
             } else {
                 startTicker()
                 publishState(isLoading = false, isPlaying = true)
+                syncSession(PlaybackState.STATE_PLAYING)
             }
         } else if (state == Player.STATE_ENDED) {
             scheduleAdvance()
         }
+    }
+
+    private fun pausePlaybackInternal() {
+        exoPlayer?.pause()
+        paused = true
+        publishState(isLoading = false, isPlaying = false, isPaused = true)
+        syncSession(PlaybackState.STATE_PAUSED)
+    }
+
+    private fun resumePlaybackInternal() {
+        if (paused) {
+            paused = false
+            exoPlayer?.playWhenReady = true
+            startTicker()
+        }
+        publishState(isLoading = false, isPlaying = true)
+        syncSession(PlaybackState.STATE_PLAYING)
+    }
+
+    private fun syncSession(state: Int) {
+        val player = exoPlayer ?: return
+        val entry = PlaylistStore.current(applicationContext) ?: return
+        updateMetadata(entry, player.duration.coerceAtLeast(0L).toInt())
+        updatePlaybackState(
+            state,
+            player.currentPosition.coerceAtLeast(0L),
+            if (state == PlaybackState.STATE_PLAYING) 1f else 0f
+        )
+        val nowPlaying = state == PlaybackState.STATE_PLAYING
+        val nowPaused = state == PlaybackState.STATE_PAUSED
+        startForegroundCompat(
+            buildNotification(
+                entry,
+                loading = state == PlaybackState.STATE_BUFFERING,
+                playing = nowPlaying,
+                pausedNow = nowPaused
+            )
+        )
     }
 
     private fun onExoPlayerError(error: PlaybackException) {
@@ -298,8 +339,8 @@ class ExoPlaybackService : Service() {
                 val idx = PlaylistStore.addOrReplace(applicationContext, entry)
                 playIndex(idx, url)
             }
-            ACTION_PAUSE -> exoPlayer?.pause()
-            ACTION_RESUME -> exoPlayer?.playWhenReady = true
+            ACTION_PAUSE -> pausePlaybackInternal()
+            ACTION_RESUME -> resumePlaybackInternal()
             ACTION_NEXT -> {
                 val next = PlaylistStore.nextIndex(applicationContext)
                 if (PlaylistStore.entries(applicationContext).size > 1 && next >= 0) {
