@@ -598,8 +598,7 @@ class DownloadService : Service() {
         const val EXTRA_ID = "task_id"
         private const val CHANNEL_ID = "downloads"
         private const val FOREGROUND_ID = 1001
-        private const val UA =
-            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+        private val UA = com.example.uplay.AudioCache.USER_AGENT
 
         private val client: OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)

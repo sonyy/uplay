@@ -176,8 +176,7 @@ class SegmentedDownloader(private val client: OkHttpClient) {
 
     companion object {
         private const val MIN_SEGMENTED_BYTES = 8L * 1024 * 1024
-        private const val UA =
-            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+        private val UA = com.example.uplay.AudioCache.USER_AGENT
         private const val REFERER = "https://www.youtube.com/"
         private const val ORIGIN = "https://www.youtube.com"
     }

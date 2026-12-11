@@ -102,7 +102,8 @@ class DownloadBottomSheet : BottomSheetDialogFragment() {
             }
         }
         binding.videoSpinner.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, videoLabels.ifEmpty { listOf("Tidak ada stream video") })
-        binding.btnDownloadVideo.isEnabled = videoOptions.isNotEmpty()
+        binding.btnDownloadVideo.isEnabled = videoOptions.any { !it.isVideoOnly ||
+            com.example.uplay.extractor.pickCompanionAudio(b.audios, it.formatSuffix) != null }
         binding.videoSpinner.tag = videoOptions
 
         val audioLabels = mutableListOf<String>()
@@ -132,6 +133,10 @@ class DownloadBottomSheet : BottomSheetDialogFragment() {
         val companion = if (opt.isVideoOnly) {
             com.example.uplay.extractor.pickCompanionAudio(bundle?.audios.orEmpty(), opt.formatSuffix)
         } else null
+        if (opt.isVideoOnly && companion == null) {
+            Toast.makeText(requireContext(), "Tidak ada audio pendamping yang cocok untuk video ini", Toast.LENGTH_LONG).show()
+            return
+        }
         val task = DownloadTask(
             id = UUID.randomUUID().toString(),
             videoPageUrl = videoUrl,
