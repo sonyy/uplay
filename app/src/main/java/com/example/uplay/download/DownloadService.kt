@@ -365,7 +365,7 @@ class DownloadService : Service() {
         }
         if (url.isBlank() || com.example.uplay.extractor.isSignedStreamExpired(url, System.currentTimeMillis() / 1000L)) {
             val fresh = Extractor.getStream(task.videoPageUrl)
-            val pick = com.example.uplay.extractor.pickCompanionAudio(fresh.audios, task.formatSuffix)
+            val pick = com.example.uplay.extractor.pickMuxableCompanionAudio(fresh.audios, task.formatSuffix)
                 ?: throw IOException("Tidak ada audio pendamping yang cocok untuk video ini")
             url = pick.url.orEmpty()
             task.companionAudioUrl = url
@@ -390,6 +390,7 @@ class DownloadService : Service() {
                 throw IOException("HTTP ${response.code} ${response.message}")
             }
             val body = response.body ?: throw IOException("Respons kosong")
+            val expectedTotal = body.contentLength().let { if (it > 0) resumeFromAudio + it else -1L }
             dest.parentFile?.mkdirs()
             val append = response.code == 206 && resumeFromAudio > 0L
             java.io.FileOutputStream(dest, append).use { outFile ->
@@ -401,8 +402,20 @@ class DownloadService : Service() {
                         val read = input.read(buf)
                         if (read == -1) break
                         outFile.write(buf, 0, read)
+                        val have = resumeFromAudio + outFile.channel.position()
+                        task.message = "Mengunduh audio pendamping... ${have / 1024} KB" +
+                            if (expectedTotal > 0) " / ${expectedTotal / 1024} KB" else ""
+                        val now = System.currentTimeMillis()
+                        if (now - task.updatedAt >= 300) {
+                            task.updatedAt = now
+                            HistoryStore.upsertDownload(appCtx, task)
+                        }
+                        notifyTask(task)
                     }
                 }
+            }
+            if (expectedTotal > 0 && dest.length() != expectedTotal) {
+                throw IOException("File audio pendamping tidak lengkap (${dest.length()}/$expectedTotal)")
             }
         }
         if (!dest.exists() || dest.length() == 0L) throw IOException("File audio pendamping kosong")
@@ -414,7 +427,7 @@ class DownloadService : Service() {
         return when (task.kind) {
             DownloadKind.VIDEO -> {
                 if (task.isVideoOnly && task.companionAudioUrl.isBlank()) {
-                    com.example.uplay.extractor.pickCompanionAudio(fresh.audios, task.formatSuffix)
+                    com.example.uplay.extractor.pickMuxableCompanionAudio(fresh.audios, task.formatSuffix)
                         ?.let { task.companionAudioUrl = it.url.orEmpty() }
                 }
                 val pool = if (task.isVideoOnly) fresh.videoOnly else fresh.progressiveVideos

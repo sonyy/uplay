@@ -320,6 +320,31 @@ fun isSignedStreamExpired(url: String, nowSec: Long): Boolean {
     return nowSec + 300L >= expireAt
 }
 
+fun isCachedStreamPlayable(url: String?, nowSec: Long): Boolean {
+    if (url.isNullOrBlank()) return false
+    val parsed = runCatching { java.net.URL(url) }.getOrNull() ?: return false
+    if (parsed.protocol != "http" && parsed.protocol != "https") return false
+    return !isSignedStreamExpired(url, nowSec)
+}
+
+fun isMuxableCompanion(videoFormatSuffix: String, audio: AudioOption): Boolean {
+    val v = videoFormatSuffix.lowercase()
+    val mime = audio.mimeType.lowercase()
+    val codec = (audio.codec ?: "").lowercase()
+    return when (v) {
+        "mp4", "m4v" -> mime.startsWith("audio/mp4") && !codec.contains("opus")
+        "webm" -> mime.startsWith("audio/webm") && (codec.contains("opus") || codec.contains("vorbis"))
+        else -> audio.formatSuffix.equals(v, ignoreCase = true)
+    }
+}
+
+fun pickMuxableCompanionAudio(audios: List<AudioOption>, videoFormatSuffix: String): AudioOption? {
+    if (audios.isEmpty()) return null
+    val preferred = preferOriginalLanguage(audios)
+    if (preferred != null && isMuxableCompanion(videoFormatSuffix, preferred)) return preferred
+    return audios.firstOrNull { isMuxableCompanion(videoFormatSuffix, it) }
+}
+
 fun pickCompanionAudio(audios: List<AudioOption>, videoFormatSuffix: String): AudioOption? {
     if (audios.isEmpty()) return null
     fun matches(a: AudioOption): Boolean {

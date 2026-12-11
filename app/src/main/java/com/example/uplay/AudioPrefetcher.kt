@@ -192,7 +192,7 @@ object AudioPrefetcher {
             val needsRefresh = e.trackType != null && e.trackType != "ORIGINAL"
             // Never reuse a signed googlevideo URL that is (nearly) expired: that is the
             // intermittent source of the HTTP 403 "Gagal memuat audio" errors.
-            if (!needsRefresh && !com.example.uplay.extractor.isSignedStreamExpired(cachedUrl, System.currentTimeMillis() / 1000L)) return cachedUrl
+            if (!needsRefresh && com.example.uplay.extractor.isCachedStreamPlayable(cachedUrl, System.currentTimeMillis() / 1000L)) return cachedUrl
         }
         val chosen = resolvePreferred(e.videoUrl) ?: return null
         val url = chosen.url
