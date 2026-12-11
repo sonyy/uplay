@@ -89,10 +89,8 @@ class MainActivity : AppCompatActivity() {
             PlaybackStateHolder.state.collect { st ->
                 when {
                     st.error != null -> {
-                        binding.statusText.text = "Error audio: ${st.error.take(80)}"
                         Toast.makeText(this@MainActivity, st.error, Toast.LENGTH_LONG).show()
                     }
-                    st.isLoading -> binding.statusText.text = "Memuat audio..."
                     st.isPlaying -> { /* judul ada di player panel bawah */ }
                 }
                 adapter.refreshPlayingIcons()
@@ -235,7 +233,6 @@ class MainActivity : AppCompatActivity() {
             this,
             PlaylistEntry(videoUrl = item.url, title = item.name, uploader = item.uploaderName)
         )
-        binding.statusText.text = "Memuat audio..."
     }
 
     private fun onAddToPlaylist(item: VideoItem) {
@@ -312,14 +309,12 @@ class MainActivity : AppCompatActivity() {
                 adapter.notifyItemRangeInserted(start, result.items.size)
                 binding.btnLoadMore.visibility = if (nextPage != null) View.GONE else View.GONE
                 binding.emptyState.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
-                binding.statusText.text = if (items.isEmpty()) "Tidak ada hasil" else "Siap"
                 result.correctedSearch?.let {
                     Toast.makeText(this@MainActivity, "Saran: $it", Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
                 Toast.makeText(this@MainActivity, "Gagal: ${e.message}", Toast.LENGTH_LONG).show()
-                binding.statusText.text = "Error: ${e.message?.take(80)}"
             } finally {
                 loading = false
                 showLoading(false)
