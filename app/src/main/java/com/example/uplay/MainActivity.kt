@@ -403,6 +403,7 @@ class MainActivity : AppCompatActivity() {
     private fun resumeIncompleteDownloads() {
         val tasks = HistoryStore.getDownloads(this)
         tasks.filter { it.state == DownloadState.DOWNLOADING || it.state == DownloadState.QUEUED || it.state == DownloadState.CONVERTING }
+            .filter { !DownloadService.isRunning(it.id) }
             .forEach {
                 it.state = DownloadState.PAUSED
                 it.message = "Terhenti, bisa dilanjutkan"

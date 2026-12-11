@@ -440,7 +440,7 @@ class ExoPlaybackService : Service() {
                 if (currentGen != playGeneration) return@launch
                 // Refresh entry after possible resolve (streamUrl may have been updated)
                 val refreshedEntry = PlaylistStore.entries(appCtx).firstOrNull { it.videoUrl == entry.videoUrl } ?: entry
-                val uriToPlay = streamUrl ?: refreshedEntry.streamUrl
+                val uriToPlay = streamUrl
                 if (!uriToPlay.isNullOrBlank()) {
                     val mediaItem = MediaItem.fromUri(uriToPlay)
                         .buildUpon()

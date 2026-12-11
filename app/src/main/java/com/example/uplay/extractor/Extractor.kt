@@ -161,7 +161,7 @@ object Extractor {
             .sortedWith(compareByDescending<org.schabi.newpipe.extractor.stream.VideoStream> { it.height }.thenByDescending { it.fps })
             .map {
                 VideoOption(
-                    label = "${it.height}p ${it.format?.name ?: ""} (video only)".trim(),
+                    label = "${it.height}p ${it.format?.name ?: ""}".trim(),
                     url = it.content,
                     formatSuffix = it.format?.suffix ?: "mp4",
                     mimeType = it.format?.mimeType ?: "video/mp4",
@@ -314,6 +314,12 @@ fun preferOriginalLanguage(audios: List<AudioOption>): AudioOption? {
 
 // Companion audio for a video-only stream: original-language track whose container pairs
 // with the video (mp4<->m4a/mp4, webm<->webm). Returns null when no compatible audio exists.
+fun isSignedStreamExpired(url: String, nowSec: Long): Boolean {
+    val match = Regex("[?&]expire=(\\d+)").find(url) ?: return true
+    val expireAt = match.groupValues[1].toLongOrNull() ?: return true
+    return nowSec + 300L >= expireAt
+}
+
 fun pickCompanionAudio(audios: List<AudioOption>, videoFormatSuffix: String): AudioOption? {
     if (audios.isEmpty()) return null
     fun matches(a: AudioOption): Boolean {

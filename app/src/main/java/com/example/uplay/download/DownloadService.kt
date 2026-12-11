@@ -74,6 +74,7 @@ class DownloadService : Service() {
         if (running.containsKey(task.id)) return
         val rt = RunningTask(task)
         running[task.id] = rt
+        liveIds.add(task.id)
         startForegroundSafe(task)
         scope.launch { runTask(rt) }
     }
@@ -122,7 +123,12 @@ class DownloadService : Service() {
 
             while (attempt < maxAttempts && !completedDownload) {
                 attempt++
-                val streamUrl = resolveSourceUrl(task, attempt) ?: throw IOException("Link unduhan tidak tersedia")
+                val streamUrl = try {
+                    resolveSourceUrl(task, attempt)
+                } catch (_: Exception) {
+                    if (attempt >= maxAttempts) throw IOException("Link unduhan tidak tersedia")
+                    continue
+                } ?: if (attempt >= maxAttempts) throw IOException("Link unduhan tidak tersedia") else continue
                 task.sourceUrl = streamUrl
                 saveAndNotify(task)
 
@@ -167,6 +173,7 @@ class DownloadService : Service() {
                 if (resumeFrom > 0L) requestBuilder.header("Range", "bytes=$resumeFrom-")
                 val request = requestBuilder.build()
 
+                try {
                 client.newCall(request).execute().use { response ->
                     if (response.code == 416) {
                         if (task.totalBytes > 0L && partFile.exists() && partFile.length() == task.totalBytes) {
@@ -174,7 +181,8 @@ class DownloadService : Service() {
                         } else {
                             if (partFile.exists()) partFile.delete()
                             resumeFrom = 0L
-                            throw IOException("Range tidak valid, mencoba ulang")
+                            task.message = "Range tidak valid, mencoba ulang..."
+                            saveAndNotify(task)
                         }
                         return@use
                     }
@@ -220,6 +228,15 @@ class DownloadService : Service() {
                             }
                         }
                     }
+                }
+                } catch (_: PausedDownloadException) {
+                    throw PausedDownloadException()
+                } catch (_: CancelledDownloadException) {
+                    throw CancelledDownloadException()
+                } catch (_: Exception) {
+                    resumeFrom = if (partFile.exists()) partFile.length() else 0L
+                    task.message = "Koneksi terputus, melanjutkan..."
+                    saveAndNotify(task)
                 }
 
                 if (completedDownload) break
@@ -318,14 +335,19 @@ class DownloadService : Service() {
             saveAndNotify(task, done = true)
         } finally {
             running.remove(task.id)
+            liveIds.remove(task.id)
             if (running.isEmpty()) stopForegroundCompat()
         }
     }
 
     private fun ensureCompanionAudio(appCtx: Context, task: DownloadTask, dest: File, rt: RunningTask) {
-        if (dest.exists() && dest.length() > 0L) return
         var url = task.companionAudioUrl
-        if (url.isBlank()) {
+        val destLen = if (dest.exists()) dest.length() else 0L
+        if (destLen > 0L && url.isNotBlank() && !com.example.uplay.extractor.isSignedStreamExpired(url, System.currentTimeMillis() / 1000L)) return
+        if (destLen > 0L) {
+            runCatching { dest.delete() }
+        }
+        if (url.isBlank() || com.example.uplay.extractor.isSignedStreamExpired(url, System.currentTimeMillis() / 1000L)) {
             val fresh = Extractor.getStream(task.videoPageUrl)
             val pick = com.example.uplay.extractor.pickCompanionAudio(fresh.audios, task.formatSuffix)
                 ?: throw IOException("Tidak ada audio pendamping yang cocok untuk video ini")
@@ -567,6 +589,7 @@ class DownloadService : Service() {
         if (task.formatSuffix.equals("webm", ignoreCase = true)) "webm" else "mp4"
 
     companion object {
+        private val liveIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
         const val ACTION_START = "com.example.uplay.download.START"
         const val ACTION_PAUSE = "com.example.uplay.download.PAUSE"
         const val ACTION_RESUME = "com.example.uplay.download.RESUME"
@@ -586,6 +609,8 @@ class DownloadService : Service() {
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
+
+        fun isRunning(id: String): Boolean = id in liveIds
 
         fun start(context: Context, task: DownloadTask) {
             HistoryStore.upsertDownload(context, task)

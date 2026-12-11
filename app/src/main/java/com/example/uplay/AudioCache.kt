@@ -14,7 +14,7 @@ object AudioCache {
     // Shared with ExoPlaybackService so streaming and download requests present the same
     // browser-style User-Agent (googlevideo 403s the default OkHttp UA).
     internal const val USER_AGENT =
-        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
