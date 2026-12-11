@@ -19,7 +19,7 @@ object CrashLogger {
     @Volatile
     private var lastAt: Long = 0L
 
-    fun log(context: Context?, throwable: Throwable, note: String = "") {
+    fun log(context: Context?, throwable: Throwable, note: String = "", blocking: Boolean = false) {
         try {
             android.util.Log.e(TAG, "Crash${if (note.isNotBlank()) " ($note)" else ""}", throwable)
 
@@ -45,19 +45,21 @@ object CrashLogger {
             var pending: File? = null
             if (app != null) {
                 runCatching {
-                    val dir = File(app.filesDir, PENDING_DIR).apply { mkdirs() }
-                    val existing = dir.listFiles()
-                    if (existing != null && existing.size >= MAX_PENDING) {
-                        existing.sortedBy { it.name }
-                            .take(existing.size - MAX_PENDING + 1)
-                            .forEach { it.delete() }
+                    synchronized(this) {
+                        val dir = File(app.filesDir, PENDING_DIR).apply { mkdirs() }
+                        val existing = dir.listFiles()
+                        if (existing != null && existing.size >= MAX_PENDING) {
+                            existing.sortedBy { it.name }
+                                .take(existing.size - MAX_PENDING + 1)
+                                .forEach { it.delete() }
+                        }
+                        pending = File(dir, "crash-$now-$hash.txt").apply { writeText(text) }
                     }
-                    pending = File(dir, "crash-$now-$hash.txt").apply { writeText(text) }
                 }
             }
 
-            if (CrashReporter.sendBlocking(text)) {
-                pending?.delete()
+            if (blocking) {
+                if (CrashReporter.sendBlocking(text)) pending?.delete()
             } else {
                 CrashReporter.send(text, pending)
             }

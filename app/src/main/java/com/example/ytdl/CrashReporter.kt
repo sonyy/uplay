@@ -13,16 +13,16 @@ object CrashReporter {
         if (endpoints().isEmpty()) return
         Thread {
             if (postAny(report, 5000, 8000)) pendingFile?.delete()
-        }.apply { isDaemon = false }.start()
+        }.apply { isDaemon = true }.start()
     }
 
     fun sendBlocking(report: String): Boolean {
         if (endpoints().isEmpty()) return false
         val ok = java.util.concurrent.atomic.AtomicBoolean(false)
         val worker = Thread { ok.set(postAny(report, 2500, 3000)) }
-        worker.isDaemon = false
+        worker.isDaemon = true
         worker.start()
-        worker.join(9000)
+        worker.join(6000)
         return ok.get()
     }
 
@@ -32,12 +32,12 @@ object CrashReporter {
         if (!dir.isDirectory) return
         Thread {
             val files = dir.listFiles()?.sortedBy { it.name } ?: return@Thread
-            for (f in files) {
+            for (f in files.take(10)) {
                 if (!f.isFile) continue
                 val body = runCatching { f.readText() }.getOrNull() ?: continue
                 if (postAny(body, 5000, 8000)) f.delete()
             }
-        }.apply { isDaemon = false }.start()
+        }.apply { isDaemon = true }.start()
     }
 
     private fun endpoints(): List<String> {
@@ -46,8 +46,12 @@ object CrashReporter {
         val list = mutableListOf(primary)
         runCatching {
             val u = URI(primary)
-            if (u.port != 80 && !u.host.isNullOrBlank()) {
-                val fallback = URI(u.scheme, u.userInfo, u.host, 80, u.path, u.query, u.fragment).toString()
+            val isHttps = "https".equals(u.scheme, ignoreCase = true)
+            val fallbackPort = if (isHttps) 443 else 80
+            val explicit = u.port
+            val effective = if (explicit == -1) fallbackPort else explicit
+            if (effective != fallbackPort && !u.host.isNullOrBlank()) {
+                val fallback = URI(u.scheme, u.userInfo, u.host, fallbackPort, u.path, u.query, u.fragment).toString()
                 if (fallback != primary && !list.contains(fallback)) list.add(fallback)
             }
         }

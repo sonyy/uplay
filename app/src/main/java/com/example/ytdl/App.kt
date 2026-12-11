@@ -17,7 +17,7 @@ class App : Application() {
     private fun installCrashHandler() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            runCatching { CrashLogger.log(this, throwable, "uncaught on ${thread.name}") }
+            runCatching { CrashLogger.log(this, throwable, "uncaught on ${thread.name}", blocking = true) }
             previous?.uncaughtException(thread, throwable)
         }
     }

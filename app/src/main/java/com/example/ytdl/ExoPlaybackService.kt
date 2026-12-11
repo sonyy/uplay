@@ -89,6 +89,9 @@ class ExoPlaybackService : Service() {
 
     private var currentGen: Long = 0
 
+    @Volatile
+    private var advanceScheduled = false
+
     override fun onCreate() {
         super.onCreate()
         ensureChannel()
@@ -112,9 +115,6 @@ class ExoPlaybackService : Service() {
                     }
                     override fun onPlayerError(error: PlaybackException) {
                         onExoPlayerError(error)
-                    }
-                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                        onMediaItemTransition(mediaItem, reason)
                     }
                 })
             }
@@ -165,7 +165,7 @@ class ExoPlaybackService : Service() {
                 publishState(isLoading = false, isPlaying = true)
             }
         } else if (state == Player.STATE_ENDED) {
-            playNext()
+            scheduleAdvance()
         }
     }
 
@@ -177,8 +177,21 @@ class ExoPlaybackService : Service() {
         stopSelf()
     }
 
-    private fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+    private fun scheduleAdvance() {
+        if (advanceScheduled) return
+        advanceScheduled = true
+        val gen = playGeneration
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            if (gen != playGeneration) {
+                advanceScheduled = false
+                return@post
+            }
+            val player = exoPlayer
+            if (player == null || player.playbackState != Player.STATE_ENDED) {
+                advanceScheduled = false
+                return@post
+            }
+            advanceScheduled = false
             playNext()
         }
     }
@@ -247,6 +260,7 @@ class ExoPlaybackService : Service() {
     private fun playIndex(index: Int, targetUrl: String? = null) {
         val appCtx = applicationContext
         currentGen = ++playGeneration
+        advanceScheduled = false
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
 
@@ -283,7 +297,7 @@ class ExoPlaybackService : Service() {
                 exoPlayer?.setMediaItem(mediaItem)
                 exoPlayer?.prepare()
                 exoPlayer?.playWhenReady = true
-            } catch (t: Throwable) {
+            } catch (t: Exception) {
                 CrashLogger.log(appCtx, t, "local playback")
                 publishError("Gagal memuat audio: ${t.message ?: t.javaClass.simpleName}")
                 stopSelf()
@@ -318,7 +332,7 @@ class ExoPlaybackService : Service() {
                                 exoPlayer?.setMediaItem(mediaItem)
                                 exoPlayer?.prepare()
                                 exoPlayer?.playWhenReady = true
-                            } catch (t: Throwable) {
+                            } catch (t: Exception) {
                                 CrashLogger.log(appCtx, t, "stream setMediaItem")
                                 publishError("Gagal memuat audio: ${t.message ?: t.javaClass.simpleName}")
                                 stopSelf()
@@ -329,7 +343,7 @@ class ExoPlaybackService : Service() {
                     scope.launch { runCatching { AudioPrefetcher.ensureCached(appCtx, refreshedEntry, foreground = false) } }
                     return@launch
                 }
-            } catch (t: Throwable) {
+            } catch (t: Exception) {
                 if (t is CancellationException) throw t
                 if (currentGen == playGeneration) {
                     CrashLogger.log(appCtx, t, "resolve/stream")
@@ -364,7 +378,7 @@ class ExoPlaybackService : Service() {
                         .setArtist(refreshed.uploader)
                         .build())
                     .build()
-            } catch (e: Throwable) {
+            } catch (e: Exception) {
                 if (currentGen == playGeneration) {
                     CrashLogger.log(appCtx, e, "local media item")
                     publishError("Gagal memuat audio: ${e.message}")
@@ -378,7 +392,7 @@ class ExoPlaybackService : Service() {
                         exoPlayer?.setMediaItem(mediaItem)
                         exoPlayer?.prepare()
                         exoPlayer?.playWhenReady = true
-                    } catch (e: Throwable) {
+                    } catch (e: Exception) {
                         CrashLogger.log(appCtx, e, "setMediaItem")
                         publishError("Gagal memuat audio: ${e.message}")
                         stopSelf()
