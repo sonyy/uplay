@@ -96,12 +96,10 @@ class DownloadBottomSheet : BottomSheetDialogFragment() {
         b.progressiveVideos.forEach {
             if (!it.url.isNullOrBlank()) { videoLabels.add(it.label); videoOptions.add(it) }
         }
-        // fallback to video-only if no progressive
-        if (videoOptions.isEmpty()) {
-            b.videoOnly.forEach {
-                if (!it.url.isNullOrBlank()) { videoLabels.add(it.label + " (video only)"); videoOptions.add(it) }
-            }
-        }
+        // ponytail: no video-only fallback — a video-only stream has no audio track, so a downloaded
+        // "video" would be silent. Only progressive (muxed) streams are downloadable; when none
+        // exist the video button stays disabled (audio download still works).
+        // Upgrade path (when needed): download companion audio + mux via MediaExtractor/MediaMuxer.
         binding.videoSpinner.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, videoLabels.ifEmpty { listOf("Tidak ada stream video") })
         binding.btnDownloadVideo.isEnabled = videoOptions.isNotEmpty()
         binding.videoSpinner.tag = videoOptions

@@ -305,13 +305,12 @@ class DownloadService : Service() {
         val fresh = Extractor.getStream(task.videoPageUrl)
         return when (task.kind) {
             DownloadKind.VIDEO -> {
-                val all = fresh.progressiveVideos + fresh.videoOnly
-                all.firstOrNull {
+                val pool = if (task.isVideoOnly) fresh.videoOnly else fresh.progressiveVideos
+                pool.firstOrNull {
                     it.quality == task.quality &&
                         it.formatSuffix == task.formatSuffix &&
-                        it.height == task.height &&
-                        it.isVideoOnly == task.isVideoOnly
-                }?.url ?: all.firstOrNull { it.quality == task.quality }?.url ?: all.firstOrNull()?.url
+                        it.height == task.height
+                }?.url ?: pool.firstOrNull { it.quality == task.quality }?.url ?: pool.firstOrNull()?.url
             }
             DownloadKind.AUDIO_ORIGINAL, DownloadKind.AUDIO_MP3 -> {
                 val all = fresh.audios
