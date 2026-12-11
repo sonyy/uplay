@@ -327,6 +327,9 @@ fun isCachedStreamPlayable(url: String?, nowSec: Long): Boolean {
     return !isSignedStreamExpired(url, nowSec)
 }
 
+fun isOfferedVideoFormat(formatSuffix: String): Boolean =
+    formatSuffix.equals("webm", ignoreCase = true)
+
 fun isMuxableCompanion(videoFormatSuffix: String, audio: AudioOption): Boolean {
     val v = videoFormatSuffix.lowercase()
     val mime = audio.mimeType.lowercase()

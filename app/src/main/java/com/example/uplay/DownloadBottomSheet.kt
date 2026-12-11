@@ -93,12 +93,13 @@ class DownloadBottomSheet : BottomSheetDialogFragment() {
 
         val videoLabels = mutableListOf<String>()
         val videoOptions = mutableListOf<VideoOption>()
+        fun webmOnly(o: VideoOption) = com.example.uplay.extractor.isOfferedVideoFormat(o.formatSuffix)
         b.progressiveVideos.forEach {
-            if (!it.url.isNullOrBlank()) { videoLabels.add(it.label); videoOptions.add(it) }
+            if (!it.url.isNullOrBlank() && webmOnly(it)) { videoLabels.add(it.label); videoOptions.add(it) }
         }
         if (videoOptions.isEmpty()) {
             b.videoOnly.forEach {
-                if (!it.url.isNullOrBlank()) { videoLabels.add(it.label); videoOptions.add(it) }
+                if (!it.url.isNullOrBlank() && webmOnly(it)) { videoLabels.add(it.label); videoOptions.add(it) }
             }
         }
         binding.videoSpinner.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, videoLabels.ifEmpty { listOf("Tidak ada stream video") })
