@@ -14,6 +14,7 @@ const cfg = loadConfig();
 const PORT = Number(process.env.PORT || cfg.port);
 const TOKEN = process.env.CRASH_TOKEN || cfg.token;
 const FILE = path.join(__dirname, 'crash-reports.jsonl');
+const REQ_LOG = path.join(__dirname, 'server-requests.log');
 const MAX_BODY = 256 * 1024;
 
 if (!PORT || !TOKEN) {
@@ -21,7 +22,12 @@ if (!PORT || !TOKEN) {
   process.exit(1);
 }
 
-const server = http.createServer((req, res) => {
+function handler(req, res) {
+  const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+  try {
+    fs.appendFileSync(REQ_LOG, `${new Date().toISOString()} ${req.method} ${req.url} ${ip} ua=${req.headers['user-agent'] || '-'}\n`);
+  } catch (_) {}
+
   if (req.method === 'GET' && req.url === '/health') {
     res.writeHead(200, { 'content-type': 'text/plain' });
     res.end('ok');
@@ -49,7 +55,7 @@ const server = http.createServer((req, res) => {
       const body = Buffer.concat(chunks).toString('utf8');
       const record = {
         receivedAt: new Date().toISOString(),
-        ip: req.headers['x-forwarded-for'] || req.socket.remoteAddress,
+        ip,
         bytes: body.length,
         body,
       };
@@ -70,9 +76,15 @@ const server = http.createServer((req, res) => {
 
   res.writeHead(404, { 'content-type': 'text/plain' });
   res.end('not found');
-});
+}
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`ytdl crash-report server listening on 0.0.0.0:${PORT}`);
-  console.log(`reports file: ${FILE}`);
-});
+const PORTS = Array.from(new Set([PORT, Number(process.env.EXTRA_PORT || cfg.extraPort || 80)]
+  .map((p) => Number(p))
+  .filter((p) => Number.isInteger(p) && p > 0 && p < 65536)));
+
+for (const p of PORTS) {
+  const s = http.createServer(handler);
+  s.on('error', (e) => console.error(`[listen] ${p} failed: ${e.message}`));
+  s.listen(p, '0.0.0.0', () => console.log(`ytdl crash-report server listening on 0.0.0.0:${p}`));
+}
+console.log(`reports file: ${FILE}`);

@@ -56,7 +56,11 @@ object CrashLogger {
                 }
             }
 
-            CrashReporter.send(text, pending)
+            if (CrashReporter.sendBlocking(text)) {
+                pending?.delete()
+            } else {
+                CrashReporter.send(text, pending)
+            }
 
             if (app == null) return
             runCatching { File(app.filesDir, "crash.txt").writeText(text) }
