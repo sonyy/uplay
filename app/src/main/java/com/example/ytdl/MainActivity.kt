@@ -118,7 +118,6 @@ class MainActivity : AppCompatActivity() {
 
         binding.emptyState.text = "Cari video YouTube lalu download MP3/video.\nTanpa API key, tanpa layanan berbayar."
         resumeIncompleteDownloads()
-        updateSavePathDisplay()
         binding.root.post { showLastCrashIfAny() }
     }
 
@@ -155,15 +154,6 @@ class MainActivity : AppCompatActivity() {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
         cm?.setPrimaryClip(android.content.ClipData.newPlainText("YTDL crash", text))
         Toast.makeText(this, "Laporan error disalin", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun updateSavePathDisplay() {
-        binding.tvSavePath.text = SettingsActivity.getSavePathDisplay(this)
-    }
-
-    override fun onResume() {
-        super.onResume()
-        updateSavePathDisplay()
     }
 
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {
