@@ -164,7 +164,8 @@ class ExoPlaybackService : Service() {
 
     private fun onExoPlayerError(error: PlaybackException) {
         if (currentGen != playGeneration) return
-        publishError("Gagal memutar audio: ${error.message}")
+        val msg = error.message ?: "Unknown error"
+        publishError("Gagal memutar audio: $msg")
         stopSelf()
     }
 
@@ -263,48 +264,66 @@ class ExoPlaybackService : Service() {
         updateMetadata(entry, 0)
 
         if (local != null) {
-            val mediaItem = MediaItem.fromUri(local.absolutePath)
-                .buildUpon()
-                .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
-                    .setTitle(entry.title)
-                    .setArtist(entry.uploader)
-                    .build())
-                .build()
-            exoPlayer?.setMediaItem(mediaItem)
-            exoPlayer?.prepare()
-            exoPlayer?.playWhenReady = true
+            try {
+                val mediaItem = MediaItem.fromUri(local.absolutePath)
+                    .buildUpon()
+                    .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
+                        .setTitle(entry.title)
+                        .setArtist(entry.uploader)
+                        .build())
+                    .build()
+                exoPlayer?.setMediaItem(mediaItem)
+                exoPlayer?.prepare()
+                exoPlayer?.playWhenReady = true
+            } catch (e: Exception) {
+                publishError("Gagal memuat audio: ${e.message}")
+                stopSelf()
+            }
             return
         }
 
         AudioPrefetcher.prioritize(appCtx, entry)
         // Streaming path: play from URL immediately (progressive), download to cache in parallel.
         scope.launch {
-            val streamUrl = withTimeoutOrNull(30_000L) {
-                kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    AudioPrefetcher.resolveUrlForStreaming(appCtx, entry)
-                }
-            }
-            if (currentGen != playGeneration) return@launch
-            // Refresh entry after possible resolve (streamUrl may have been updated)
-            val refreshedEntry = PlaylistStore.entries(appCtx).firstOrNull { it.videoUrl == entry.videoUrl } ?: entry
-            val uriToPlay = streamUrl ?: refreshedEntry.streamUrl
-            if (!uriToPlay.isNullOrBlank()) {
-                val mediaItem = MediaItem.fromUri(uriToPlay)
-                    .buildUpon()
-                    .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
-                        .setTitle(refreshedEntry.title)
-                        .setArtist(refreshedEntry.uploader)
-                        .build())
-                    .build()
-                withContext(Dispatchers.Main) {
-                    if (currentGen == playGeneration) {
-                        exoPlayer?.setMediaItem(mediaItem)
-                        exoPlayer?.prepare()
-                        exoPlayer?.playWhenReady = true
+            try {
+                val streamUrl = withTimeoutOrNull(30_000L) {
+                    kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        AudioPrefetcher.resolveUrlForStreaming(appCtx, entry)
                     }
                 }
-                // Cache in background without blocking playback
-                scope.launch { runCatching { AudioPrefetcher.ensureCached(appCtx, refreshedEntry, foreground = false) } }
+                if (currentGen != playGeneration) return@launch
+                // Refresh entry after possible resolve (streamUrl may have been updated)
+                val refreshedEntry = PlaylistStore.entries(appCtx).firstOrNull { it.videoUrl == entry.videoUrl } ?: entry
+                val uriToPlay = streamUrl ?: refreshedEntry.streamUrl
+                if (!uriToPlay.isNullOrBlank()) {
+                    val mediaItem = MediaItem.fromUri(uriToPlay)
+                        .buildUpon()
+                        .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
+                            .setTitle(refreshedEntry.title)
+                            .setArtist(refreshedEntry.uploader)
+                            .build())
+                        .build()
+                    withContext(Dispatchers.Main) {
+                        if (currentGen == playGeneration) {
+                            try {
+                                exoPlayer?.setMediaItem(mediaItem)
+                                exoPlayer?.prepare()
+                                exoPlayer?.playWhenReady = true
+                            } catch (e: Exception) {
+                                publishError("Gagal memuat audio: ${e.message}")
+                                stopSelf()
+                            }
+                        }
+                    }
+                    // Cache in background without blocking playback
+                    scope.launch { runCatching { AudioPrefetcher.ensureCached(appCtx, refreshedEntry, foreground = false) } }
+                    return@launch
+                }
+            } catch (e: Exception) {
+                if (currentGen == playGeneration) {
+                    publishError("Gagal memuat audio: ${e.message}")
+                    stopSelf()
+                }
                 return@launch
             }
             // Fallback: download fully then play local file
@@ -324,18 +343,31 @@ class ExoPlaybackService : Service() {
                 return@launch
             }
             val refreshed = PlaylistStore.entries(appCtx).firstOrNull { it.videoUrl == entry.videoUrl } ?: entry
-            val mediaItem = MediaItem.fromUri(ready.absolutePath)
-                .buildUpon()
-                .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
-                    .setTitle(refreshed.title)
-                    .setArtist(refreshed.uploader)
-                    .build())
-                .build()
+            val mediaItem = try {
+                MediaItem.fromUri(ready.absolutePath)
+                    .buildUpon()
+                    .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
+                        .setTitle(refreshed.title)
+                        .setArtist(refreshed.uploader)
+                        .build())
+                    .build()
+            } catch (e: Exception) {
+                if (currentGen == playGeneration) {
+                    publishError("Gagal memuat audio: ${e.message}")
+                    stopSelf()
+                }
+                return@launch
+            }
             withContext(Dispatchers.Main) {
                 if (currentGen == playGeneration) {
-                    exoPlayer?.setMediaItem(mediaItem)
-                    exoPlayer?.prepare()
-                    exoPlayer?.playWhenReady = true
+                    try {
+                        exoPlayer?.setMediaItem(mediaItem)
+                        exoPlayer?.prepare()
+                        exoPlayer?.playWhenReady = true
+                    } catch (e: Exception) {
+                        publishError("Gagal memuat audio: ${e.message}")
+                        stopSelf()
+                    }
                 }
             }
         }
