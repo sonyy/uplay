@@ -194,10 +194,19 @@ object AudioPrefetcher {
             // intermittent source of the HTTP 403 "Gagal memuat audio" errors.
             if (!needsRefresh && !isStreamUrlExpired(cachedUrl)) return cachedUrl
         }
-        val chosen = resolvePreferred(e.videoUrl) ?: return e.streamUrl
-        val url = chosen.url ?: return e.streamUrl
-        PlaylistStore.updateStreamUrl(app, e.videoUrl, url, chosen.locale, chosen.trackType, chosen.formatSuffix)
+        val chosen = resolvePreferred(e.videoUrl) ?: return if (isValidHttpUrl(e.streamUrl)) e.streamUrl else null
+        val url = chosen.url
+        if (!isValidHttpUrl(url)) return if (isValidHttpUrl(e.streamUrl)) e.streamUrl else null
+        PlaylistStore.updateStreamUrl(app, e.videoUrl, url!!, chosen.locale, chosen.trackType, chosen.formatSuffix)
         return url
+    }
+
+    // A resolved stream URL that is blank or unparseable must never reach ExoPlayer/OkHttp
+    // (that surfaced as "Malformed URL" source errors). Only http/https URLs are playable.
+    private fun isValidHttpUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val parsed = runCatching { java.net.URL(url) }.getOrNull() ?: return false
+        return parsed.protocol == "http" || parsed.protocol == "https"
     }
 
     // Signed googlevideo URLs carry an "expire" epoch (seconds). Treat one within 5 minutes

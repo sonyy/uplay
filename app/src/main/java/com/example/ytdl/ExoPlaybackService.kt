@@ -502,14 +502,19 @@ class ExoPlaybackService : Service() {
         isPaused: Boolean = false
     ) {
         val entry = PlaylistStore.current(applicationContext)
-        val uploader = entry?.uploader.orEmpty()
+        val prev = PlaybackStateHolder.state.value
+        // Callers (BUFFERING/READY) often pass no title/videoUrl; keep the values already
+        // published (or fall back to the current playlist entry) so the home player panel
+        // stays visible instead of vanishing whenever buffering/ready fires.
+        val resolvedVideoUrl = videoUrl ?: prev.videoUrl ?: entry?.videoUrl
+        val resolvedTitle = title.ifBlank { prev.title.ifBlank { entry?.title.orEmpty() } }
         PlaybackStateHolder.state.value = PlaybackUiState(
             isLoading = isLoading,
             isPlaying = isPlaying,
             isPaused = isPaused,
-            title = title.ifBlank { "Audio" },
-            videoUrl = videoUrl,
-            uploader = uploader
+            title = resolvedTitle.ifBlank { "Audio" },
+            videoUrl = resolvedVideoUrl,
+            uploader = entry?.uploader.orEmpty().ifBlank { prev.uploader }
         )
     }
 
