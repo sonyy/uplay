@@ -411,10 +411,18 @@ class PlaylistAdapter(
     private var progress: Map<String, AudioPrefetcher.PrefetchProgress> = emptyMap()
 
     fun submit(newItems: List<PlaylistEntry>, newCurrent: Int, main: Boolean) {
+        val structuralChange = items.map { it.videoUrl } != newItems.map { it.videoUrl } ||
+            items.size != newItems.size
+        val oldCurrent = currentIndex
         items = newItems
         currentIndex = newCurrent
         isMain = main
-        notifyDataSetChanged()
+        if (structuralChange) {
+            notifyDataSetChanged()
+        } else {
+            if (oldCurrent in items.indices) notifyItemChanged(oldCurrent)
+            if (newCurrent in items.indices && newCurrent != oldCurrent) notifyItemChanged(newCurrent)
+        }
     }
 
     private var lastPlayingUrl: String? = null
@@ -439,8 +447,10 @@ class PlaylistAdapter(
         positions.addAll(lastActivePositions)
         if (positions.isEmpty() && currentIndex in items.indices) positions.add(currentIndex)
         val notify = positions + lastActivePositions
+        val unchanged = st.videoUrl == lastPlayingUrl && positions == lastActivePositions
         lastPlayingUrl = st.videoUrl
         lastActivePositions = positions
+        if (unchanged) return
         notify.forEach { if (it in items.indices) notifyItemChanged(it) }
     }
 

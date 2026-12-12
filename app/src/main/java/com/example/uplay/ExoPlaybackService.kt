@@ -402,7 +402,7 @@ class ExoPlaybackService : Service() {
     private fun playNext() {
         val queue = PlaylistStore.queueEntries(applicationContext)
         val next = PlaylistStore.queueNext(applicationContext)
-        if (queue.size > 1 && next >= 0) {
+        if (queue.isNotEmpty() && next >= 0) {
             playIndex(next)
         } else {
             publishState(isLoading = false, isPlaying = false)
@@ -414,7 +414,7 @@ class ExoPlaybackService : Service() {
     private fun playPrev() {
         val queue = PlaylistStore.queueEntries(applicationContext)
         val prev = PlaylistStore.queuePrev(applicationContext)
-        if (queue.size > 1 && prev >= 0) {
+        if (queue.isNotEmpty() && prev >= 0) {
             playIndex(prev)
         }
     }
