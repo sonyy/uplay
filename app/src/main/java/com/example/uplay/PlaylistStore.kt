@@ -379,14 +379,15 @@ object PlaylistStore {
                 locale = entry.locale ?: prev.locale,
                 trackType = entry.trackType ?: prev.trackType,
                 formatSuffix = entry.formatSuffix ?: prev.formatSuffix,
-                localPath = entry.localPath ?: prev.localPath
+                localPath = entry.localPath ?: prev.localPath,
+                localUri = entry.localUri ?: prev.localUri
             )
             idx = existingIdx
         } else {
             list.add(entry)
             idx = list.lastIndex
         }
-        persist(context, main.copy(entries = list), idx, others)
+        persist(context, main.copy(entries = list), idx, others, MAIN_ID)
         idx
     }
 

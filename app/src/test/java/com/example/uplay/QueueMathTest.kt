@@ -22,4 +22,11 @@ class QueueMathTest {
         assertEquals(0, queueNextIndex(1, 2))
         assertEquals(1, queuePrevIndex(0, 2))
     }
+
+    @Test fun singleItemQueueReplaysItself() {
+        // #10: one-item playlist — next/prev from lockscreen/island must replay
+        // the same item, not kill the player.
+        assertEquals(0, queueNextIndex(0, 1))
+        assertEquals(0, queuePrevIndex(0, 1))
+    }
 }
