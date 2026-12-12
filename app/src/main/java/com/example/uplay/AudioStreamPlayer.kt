@@ -21,12 +21,18 @@ object AudioStreamPlayerFacade {
     }
 
     fun playIndex(context: Context, index: Int) {
-        PlaylistStore.setCurrent(context, index)
-        val url = PlaylistStore.entries(context).getOrNull(index)?.videoUrl
         val intent = Intent(context, ExoPlaybackService::class.java).apply {
             action = ExoPlaybackService.ACTION_PLAY_INDEX
             putExtra(ExoPlaybackService.EXTRA_INDEX, index)
-            if (url != null) putExtra(ExoPlaybackService.EXTRA_VIDEO_URL, url)
+        }
+        ContextCompat.startForegroundService(context, intent)
+    }
+
+    fun playFromPlaylist(context: Context, playlistId: String, index: Int) {
+        val intent = Intent(context, ExoPlaybackService::class.java).apply {
+            action = ExoPlaybackService.ACTION_PLAY_INDEX
+            putExtra(ExoPlaybackService.EXTRA_PLAYLIST_ID, playlistId)
+            putExtra(ExoPlaybackService.EXTRA_INDEX, index)
         }
         ContextCompat.startForegroundService(context, intent)
     }

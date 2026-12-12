@@ -65,6 +65,7 @@ class DownloadBottomSheet : BottomSheetDialogFragment() {
         binding.btnDownloadVideo.setOnClickListener { downloadSelectedVideo() }
         binding.btnDownloadAudio.setOnClickListener { downloadSelectedAudio(asMp3 = true) }
         binding.btnDownloadAudioOriginal.setOnClickListener { downloadSelectedAudio(asMp3 = false) }
+        binding.btnCopyLink.setOnClickListener { copyLink() }
 
         loadStreams()
     }
@@ -120,6 +121,21 @@ class DownloadBottomSheet : BottomSheetDialogFragment() {
         binding.audioSpinner.tag = audioOptions
 
         binding.infoText.text = "Video: download langsung.\nAudio: bisa convert ke MP3 (lokal, tanpa layanan eksternal) atau simpan file asli.\nBahasa audio: track Original (bahasa asli video) dipilih otomatis; tetap bisa diganti di pilihan audio."
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun copyLink() {
+        val ctx = context ?: return
+        val audioOptions = binding.audioSpinner.tag as? List<AudioOption>
+        val streamUrl = audioOptions?.getOrNull(binding.audioSpinner.selectedItemPosition.coerceIn(0, (audioOptions.size - 1).coerceAtLeast(0)))?.url
+        val link = streamUrl?.takeIf { it.isNotBlank() } ?: videoUrl
+        if (link.isBlank()) {
+            Toast.makeText(ctx, "Link belum tersedia", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        cm?.setPrimaryClip(android.content.ClipData.newPlainText("link", link))
+        Toast.makeText(ctx, "Link disalin", Toast.LENGTH_SHORT).show()
     }
 
     @Suppress("UNCHECKED_CAST")

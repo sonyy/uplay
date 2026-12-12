@@ -104,10 +104,10 @@ class PlayerPanelView @JvmOverloads constructor(
     }
 
     private fun retryCurrent() {
-        val idx = PlaylistStore.currentIndex(context).takeIf { it >= 0 } ?: 0
-        if (PlaylistStore.entries(context).isNotEmpty()) {
-            AudioStreamPlayerFacade.playIndex(context, idx)
-        }
+        val queue = PlaylistStore.queueEntries(context)
+        if (queue.isEmpty()) return
+        val idx = PlaylistStore.queueIndex(context).takeIf { it >= 0 } ?: 0
+        AudioStreamPlayerFacade.playFromPlaylist(context, PlaylistStore.activePlaylistId(context), idx)
     }
 
     private fun formatTime(ms: Int): String {

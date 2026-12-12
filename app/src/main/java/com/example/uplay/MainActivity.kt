@@ -253,6 +253,10 @@ class MainActivity : AppCompatActivity() {
                 PlaylistStore.addToPlaylist(this, created.id, entry)
                 AudioPrefetcher.prefetch(this, entry)
                 Toast.makeText(this, "Ditambah ke ${created.name}", Toast.LENGTH_SHORT).show()
+                startActivity(
+                    Intent(this, PlaylistActivity::class.java)
+                        .putExtra(PlaylistActivity.EXTRA_PLAYLIST_ID, created.id)
+                )
             }
             .setNegativeButton("Batal", null)
             .show()

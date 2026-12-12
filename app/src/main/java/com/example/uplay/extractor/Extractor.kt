@@ -15,6 +15,8 @@ import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQu
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.search.SearchInfo
+import org.json.JSONArray
+import org.json.JSONObject
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.util.concurrent.TimeUnit
@@ -32,6 +34,9 @@ object Extractor {
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
+
+    const val UA =
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
 
     @Volatile
     private var initialized = false
@@ -143,6 +148,16 @@ object Extractor {
     }
 
     fun getStream(videoUrl: String): StreamBundle {
+        return try {
+            newPipeStream(videoUrl)
+        } catch (e: Exception) {
+            val message = e.message ?: e.toString()
+            if (!isTransientStreamFailure(message)) throw e
+            fallbackStream(videoUrl) ?: throw e
+        }
+    }
+
+    private fun newPipeStream(videoUrl: String): StreamBundle {
         val info = StreamInfo.getInfo(service, videoUrl)
         val progressive = info.videoStreams
             .sortedWith(compareByDescending<org.schabi.newpipe.extractor.stream.VideoStream> { it.height }.thenByDescending { it.fps })
@@ -211,6 +226,65 @@ object Extractor {
         )
     }
 
+    private fun fallbackStream(videoUrl: String): StreamBundle? {
+        val videoId = extractVideoId(videoUrl) ?: return null
+        for (base in PIPED_INSTANCES) {
+            val audios = runCatching {
+                val root = JSONObject(fetchJsonText("$base/streams/$videoId") ?: return@runCatching emptyList())
+                parsePipedAudios(root)
+            }.getOrDefault(emptyList())
+            if (audios.isNotEmpty()) {
+                return StreamBundle(
+                    id = videoId,
+                    title = "",
+                    url = videoUrl,
+                    thumbnailUrl = null,
+                    uploaderName = "",
+                    uploaderUrl = "",
+                    uploaderAvatar = null,
+                    durationSeconds = 0,
+                    viewCount = 0,
+                    progressiveVideos = emptyList(),
+                    videoOnly = emptyList(),
+                    audios = audios.sortedByDescending { it.bitrate }
+                )
+            }
+        }
+        for (base in INVIDIOUS_INSTANCES) {
+            val audios = runCatching {
+                val root = JSONObject(fetchJsonText("$base/api/v1/videos/$videoId?local=true") ?: return@runCatching emptyList())
+                parseInvidiousAudios(root, base)
+            }.getOrDefault(emptyList())
+            if (audios.isNotEmpty()) {
+                return StreamBundle(
+                    id = videoId,
+                    title = "",
+                    url = videoUrl,
+                    thumbnailUrl = null,
+                    uploaderName = "",
+                    uploaderUrl = "",
+                    uploaderAvatar = null,
+                    durationSeconds = 0,
+                    viewCount = 0,
+                    progressiveVideos = emptyList(),
+                    videoOnly = emptyList(),
+                    audios = audios.sortedByDescending { it.bitrate }
+                )
+            }
+        }
+        return null
+    }
+
+    private fun fetchJsonText(url: String): String? {
+        val req = okhttp3.Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("User-Agent", UA)
+            .get()
+            .build()
+        return client.newCall(req).execute().use { resp -> if (resp.isSuccessful) resp.body?.string() else null }
+    }
+
     private fun StreamInfoItem.toVideoItem(): VideoItem {
         val thumb = thumbnails.maxByOrNull { it.height }?.url ?: thumbnails.lastOrNull()?.url
         val uploaderAvatar = uploaderAvatars.maxByOrNull { it.height }?.url ?: uploaderAvatars.lastOrNull()?.url
@@ -226,6 +300,67 @@ object Extractor {
             textualUploadDate = textualUploadDate?.toString()
         )
     }
+}
+
+// ponytail: public fallback instances; if they die, NewPipe path stays primary.
+private val PIPED_INSTANCES = listOf(
+    "https://piped.video", "https://pipedapi.kavin.rocks", "https://api.piped.yt"
+)
+private val INVIDIOUS_INSTANCES = listOf(
+    "https://inv.nadeko.net", "https://invidious.privacyredirect.com"
+)
+
+private fun extractVideoId(videoUrl: String): String? {
+    val patterns = listOf("v=", "/shorts/", "/embed/", "/live/", "youtu.be/")
+    for (p in patterns) {
+        val i = videoUrl.indexOf(p)
+        if (i >= 0) {
+            val id = videoUrl.substring(i + p.length).takeWhile { it.isLetterOrDigit() || it == '-' || it == '_' }
+            if (id.length == 11) return id
+        }
+    }
+    return null
+}
+
+private fun parsePipedAudios(root: JSONObject): List<AudioOption> {
+    val arr = root.optJSONArray("audioStreams") ?: return emptyList()
+    val out = ArrayList<AudioOption>(arr.length())
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val url = o.optString("url").takeIf { it.isNotBlank() } ?: continue
+        val mime = o.optString("mimeType")
+        val fmt = o.optString("format").lowercase().ifBlank { mime.substringAfter('/', "") }
+        out.add(
+            AudioOption(
+                label = buildAudioLabel(o.optInt("bitrate"), fmt, o.optString("codec").ifBlank { null }, null, null, null),
+                url = url, formatSuffix = fmt, mimeType = mime,
+                bitrate = o.optInt("bitrate"), codec = o.optString("codec").ifBlank { null },
+                locale = o.optString("language").ifBlank { null }
+            )
+        )
+    }
+    return out
+}
+
+private fun parseInvidiousAudios(root: JSONObject, base: String): List<AudioOption> {
+    val arr = root.optJSONArray("adaptiveFormats") ?: return emptyList()
+    val out = ArrayList<AudioOption>()
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val mime = o.optString("type")
+        if (!mime.startsWith("audio/")) continue
+        var url = o.optString("url").takeIf { it.isNotBlank() } ?: continue
+        if (url.startsWith("/")) url = base.trimEnd('/') + url
+        val fmt = mime.substringAfter('/', "").substringBefore(';')
+        val bitrate = o.optInt("bitrate")
+        out.add(
+            AudioOption(
+                label = buildAudioLabel(bitrate, fmt, null, null, null, null),
+                url = url, formatSuffix = fmt, mimeType = mime, bitrate = bitrate, codec = null
+            )
+        )
+    }
+    return out
 }
 
 data class VideoItem(
@@ -320,6 +455,17 @@ fun isSignedStreamExpired(url: String, nowSec: Long): Boolean {
     return nowSec + 300L >= expireAt
 }
 
+fun isTransientStreamFailure(message: String?): Boolean {
+    val m = message?.uppercase() ?: return true
+    if (m.contains("PRIVATE") || m.contains("PAID VIDEO") || m.contains("AGE-RESTRICTED") ||
+        m.contains("AGE RESTRICTED") || m.contains("MEMBERS ONLY") || m.contains("ONLY AVAILABLE FOR MEMBERS")) return false
+    if (m.contains("UNPLAYABLE")) return true
+    if (m.contains("LOGIN_REQUIRED")) return true
+    if (m.contains("NOT A BOT")) return true
+    if (m.contains("VISIONOS PLAYER RESPONSE IS NOT VALID")) return true
+    return true
+}
+
 fun isCachedStreamPlayable(url: String?, nowSec: Long): Boolean {
     if (url.isNullOrBlank()) return false
     val parsed = runCatching { java.net.URL(url) }.getOrNull() ?: return false
@@ -406,8 +552,8 @@ class OkHttpDownloader(private val client: OkHttpClient) : Downloader() {
         val dataToSend = request.dataToSend()
 
         val builder = okhttp3.Request.Builder().url(url)
-        headers.forEach { (name, values) ->
-            values.forEach { value -> builder.addHeader(name, value) }
+        for ((name, headerValues) in headers) {
+            for (value in headerValues) builder.addHeader(name, value)
         }
 
         val body = if (dataToSend != null) {
