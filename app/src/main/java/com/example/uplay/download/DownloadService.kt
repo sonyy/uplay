@@ -331,6 +331,20 @@ class DownloadService : Service() {
             task.state = DownloadState.COMPLETED
             task.updatedAt = System.currentTimeMillis()
             saveAndNotify(task, done = true)
+            // #7b: downloaded/converted files join MAIN playlist and play like
+            // items played straight from search results.
+            runCatching {
+                com.example.uplay.PlaylistStore.upsertLocalDownload(
+                    appCtx,
+                    com.example.uplay.PlaylistEntry(
+                        videoUrl = task.videoPageUrl,
+                        title = task.title,
+                        uploader = task.uploader,
+                        formatSuffix = task.formatSuffix.ifBlank { null },
+                        localPath = finalFile.absolutePath
+                    )
+                )
+            }
         } catch (_: PausedDownloadException) {
             task.state = DownloadState.PAUSED
             task.message = "Dijeda"

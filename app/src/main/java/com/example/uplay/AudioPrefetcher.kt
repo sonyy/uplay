@@ -3,6 +3,7 @@ package com.example.uplay
 import android.content.Context
 import com.example.uplay.extractor.AudioOption
 import com.example.uplay.extractor.Extractor
+import com.example.uplay.extractor.isTransientStreamFailure
 import com.example.uplay.extractor.preferOriginalLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -170,14 +171,19 @@ object AudioPrefetcher {
         return deferred
     }
 
-    // Resolve the preferred (original-language) audio URL, retrying once on a transient failure
-    // so a single network/429 error does not surface as a permanent "Gagal mengunduh".
-    private fun resolvePreferred(videoUrl: String): AudioOption? {
+    private fun resolvePreferred(videoUrl: String, app: Context? = null): AudioOption? {
         repeat(2) {
-            val audios = runCatching { Extractor.getStream(videoUrl).audios }.getOrNull()
+            val result = runCatching { Extractor.getStream(videoUrl).audios }
+            val audios = result.getOrNull()
             if (audios != null) {
                 val chosen = preferOriginalLanguage(audios)
                 if (chosen != null) return chosen
+            } else {
+                val error = result.exceptionOrNull() ?: IllegalStateException("resolve: no audios")
+                if (app != null) {
+                    CrashLogger.log(app, error, "resolve audio")
+                }
+                if (!isTransientStreamFailure(error.message ?: error.toString())) return null
             }
         }
         return null
@@ -194,7 +200,7 @@ object AudioPrefetcher {
             // intermittent source of the HTTP 403 "Gagal memuat audio" errors.
             if (!needsRefresh && com.example.uplay.extractor.isCachedStreamPlayable(cachedUrl, System.currentTimeMillis() / 1000L)) return cachedUrl
         }
-        val chosen = resolvePreferred(e.videoUrl) ?: return null
+        val chosen = resolvePreferred(e.videoUrl, app) ?: return null
         val url = chosen.url
         if (!isValidHttpUrl(url)) return null
         PlaylistStore.updateStreamUrl(app, e.videoUrl, url!!, chosen.locale, chosen.trackType, chosen.formatSuffix)
@@ -220,7 +226,7 @@ object AudioPrefetcher {
             (entry.streamUrl != null && com.example.uplay.extractor.isSignedStreamExpired(entry.streamUrl!!, System.currentTimeMillis() / 1000L)) ||
             !isValidHttpUrl(entry.streamUrl)
         if (shouldReResolve) {
-            val chosen = resolvePreferred(entry.videoUrl)
+            val chosen = resolvePreferred(entry.videoUrl, app)
             val chosenUrl = chosen?.url
             if (!chosenUrl.isNullOrBlank() && isValidHttpUrl(chosenUrl) &&
                 (entry.streamUrl.isNullOrBlank() || chosen?.trackType == "ORIGINAL" ||
@@ -240,7 +246,7 @@ object AudioPrefetcher {
         if (!coroutineContext.isActive) return null
         if (file == null) {
             file = runCatching {
-                val chosen = resolvePreferred(entry.videoUrl) ?: return@runCatching null
+                val chosen = resolvePreferred(entry.videoUrl, app) ?: return@runCatching null
                 val fresh = chosen.url ?: return@runCatching null
                 PlaylistStore.updateStreamUrl(app, entry.videoUrl, fresh, chosen.locale, chosen.trackType, chosen.formatSuffix)
                 val refreshed = PlaylistStore.entries(app).firstOrNull { it.videoUrl == entry.videoUrl } ?: entry
@@ -250,7 +256,24 @@ object AudioPrefetcher {
             }.getOrNull()
         }
         val cached: File? = file
-        if (cached != null) PlaylistStore.updateLocalPath(app, entry.videoUrl, cached.absolutePath)
+        if (cached != null) {
+            // #7a: keep the downloaded file in the configured download folder.
+            // SaveFolder returns the public path; playback then starts from there.
+            val saved = runCatching {
+                val ext = (entry.formatSuffix ?: cached.extension).lowercase().ifBlank { "m4a" }
+                val mime = when (ext) {
+                    "mp3" -> "audio/mpeg"
+                    "webm" -> "audio/webm"
+                    "ogg" -> "audio/ogg"
+                    "opus" -> "audio/opus"
+                    else -> "audio/mp4"
+                }
+                val base = entry.title.ifBlank { entry.videoUrl }
+                    .replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(80)
+                com.example.uplay.download.SaveFolder.write(app, cached, "$base.$ext", mime)
+            }.getOrNull()
+            PlaylistStore.updateLocalPath(app, entry.videoUrl, (saved ?: cached).absolutePath)
+        }
         setProgress(entry.videoUrl, null)
         return cached
     }

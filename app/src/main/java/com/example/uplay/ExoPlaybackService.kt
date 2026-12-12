@@ -7,6 +7,10 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
@@ -82,6 +86,7 @@ class ExoPlaybackService : Service() {
         const val EXTRA_UPLOADER = "uploader"
         const val EXTRA_STREAM_URL = "stream_url"
         const val EXTRA_POSITION_MS = "position_ms"
+        const val EXTRA_PLAYLIST_ID = "playlist_id"
         const val CHANNEL_ID = "playback"
         const val FOREGROUND_ID = 2001
         const val TICK_MS = 500L
@@ -100,6 +105,57 @@ class ExoPlaybackService : Service() {
 
     @Volatile
     private var retriedGeneration: Long = -1
+
+    // #3: uplay always yields audio to other apps/calls. Manual AudioManager focus
+    // (not ExoPlayer handleAudioFocus) so loss = hard pause and we never auto-resume;
+    // ExoPlayer's built-in path would duck/resume on its own. ponytail: one listener,
+    // one request/paused flag — no focus stack needed for a single player.
+    private var audioManager: AudioManager? = null
+    @Volatile private var focusPausedByExternal = false
+
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                if (exoPlayer?.isPlaying == true || exoPlayer?.playWhenReady == true) {
+                    focusPausedByExternal = true
+                    pausePlaybackInternal()
+                }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                if (focusPausedByExternal) {
+                    focusPausedByExternal = false
+                }
+            }
+        }
+    }
+
+    private fun requestAudioFocus() {
+        val am = audioManager ?: return
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+        val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(attrs)
+            .setOnAudioFocusChangeListener(focusChangeListener)
+            .build()
+        runCatching { am.requestAudioFocus(focusRequest) }
+    }
+
+    private fun abandonAudioFocus() {
+        val am = audioManager ?: return
+        focusPausedByExternal = false
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+        val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(attrs)
+            .setOnAudioFocusChangeListener(focusChangeListener)
+            .build()
+        runCatching { am.abandonAudioFocusRequest(focusRequest) }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -128,8 +184,17 @@ class ExoPlaybackService : Service() {
 
         val mediaSourceFactory = ProgressiveMediaSource.Factory(dataSourceFactory)
 
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+
         exoPlayer = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
+            .setAudioAttributes(
+                androidx.media3.common.AudioAttributes.Builder()
+                    .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                false
+            )
             .build()
             .also { player ->
                 player.addListener(object : Player.Listener {
@@ -176,6 +241,7 @@ class ExoPlaybackService : Service() {
     override fun onDestroy() {
         scope.cancel()
         tickerHandler.removeCallbacks(tickerRunnable)
+        abandonAudioFocus()
         exoPlayer?.release()
         exoPlayer = null
         mediaSession?.release()
@@ -210,6 +276,7 @@ class ExoPlaybackService : Service() {
     }
 
     private fun resumePlaybackInternal() {
+        requestAudioFocus()
         paused = false
         exoPlayer?.playWhenReady = true
         startTicker()
@@ -221,8 +288,7 @@ class ExoPlaybackService : Service() {
 
     private fun syncSession(state: Int) {
         val player = exoPlayer ?: return
-        val entry = PlaylistStore.current(applicationContext)
-            ?: PlaylistStore.entries(applicationContext).firstOrNull { it.videoUrl == PlaybackStateHolder.state.value.videoUrl }
+        val entry = entryForPlayback()
             ?: return
         updateMetadata(entry, player.duration.coerceAtLeast(0L).toInt())
         updatePlaybackState(
@@ -242,6 +308,16 @@ class ExoPlaybackService : Service() {
         )
     }
 
+    private fun entryForPlayback(): PlaylistEntry? {
+        val appCtx = applicationContext
+        PlaylistStore.queueCurrent(appCtx)?.let { return it }
+        val url = PlaybackStateHolder.state.value.videoUrl ?: return null
+        PlaylistStore.queueEntries(appCtx).firstOrNull { it.videoUrl == url }?.let { return it }
+        return PlaylistStore.playlists(appCtx)
+            .flatMap { it.entries }
+            .firstOrNull { it.videoUrl == url }
+    }
+
     private fun onExoPlayerError(error: PlaybackException) {
         if (currentGen != playGeneration) return
         CrashLogger.log(applicationContext, error, "exoplayer error")
@@ -253,7 +329,7 @@ class ExoPlaybackService : Service() {
             ?.responseCode == 403
         if (http403 && retriedGeneration != currentGen) {
             retriedGeneration = currentGen
-            val entry = PlaylistStore.current(applicationContext)
+            val entry = entryForPlayback()
             if (entry != null) {
                 publishState(
                     isLoading = true,
@@ -324,8 +400,9 @@ class ExoPlaybackService : Service() {
     }
 
     private fun playNext() {
-        val next = PlaylistStore.nextIndex(applicationContext)
-        if (PlaylistStore.entries(applicationContext).size > 1 && next >= 0) {
+        val queue = PlaylistStore.queueEntries(applicationContext)
+        val next = PlaylistStore.queueNext(applicationContext)
+        if (queue.size > 1 && next >= 0) {
             playIndex(next)
         } else {
             publishState(isLoading = false, isPlaying = false)
@@ -335,8 +412,9 @@ class ExoPlaybackService : Service() {
     }
 
     private fun playPrev() {
-        val prev = PlaylistStore.prevIndex(applicationContext)
-        if (PlaylistStore.entries(applicationContext).size > 1 && prev >= 0) {
+        val queue = PlaylistStore.queueEntries(applicationContext)
+        val prev = PlaylistStore.queuePrev(applicationContext)
+        if (queue.size > 1 && prev >= 0) {
             playIndex(prev)
         }
     }
@@ -344,9 +422,21 @@ class ExoPlaybackService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_PLAY_INDEX -> {
-                val idx = intent.getIntExtra(EXTRA_INDEX, PlaylistStore.currentIndex(applicationContext))
+                val playlistId = intent.getStringExtra(EXTRA_PLAYLIST_ID)
+                val idx = intent.getIntExtra(EXTRA_INDEX, PlaylistStore.queueIndex(applicationContext))
                 val url = intent.getStringExtra(EXTRA_VIDEO_URL)
-                playIndex(idx, url)
+                if (!playlistId.isNullOrBlank()) {
+                    val entry = PlaylistStore.playUrlFromPlaylist(applicationContext, playlistId, url.orEmpty())
+                        ?: PlaylistStore.playFromPlaylist(applicationContext, playlistId, idx)
+                    if (entry == null) {
+                        publishError("Playlist kosong")
+                        stopSelf()
+                    } else {
+                        playIndex(PlaylistStore.queueIndexOfUrl(applicationContext, entry.videoUrl), entry.videoUrl)
+                    }
+                } else {
+                    playIndex(idx, url)
+                }
             }
             ACTION_PLAY_URL -> {
                 val url = intent.getStringExtra(EXTRA_VIDEO_URL).orEmpty()
@@ -359,18 +449,8 @@ class ExoPlaybackService : Service() {
             }
             ACTION_PAUSE -> pausePlaybackInternal()
             ACTION_RESUME -> resumePlaybackInternal()
-            ACTION_NEXT -> {
-                val next = PlaylistStore.nextIndex(applicationContext)
-                if (PlaylistStore.entries(applicationContext).size > 1 && next >= 0) {
-                    playIndex(next)
-                }
-            }
-            ACTION_PREV -> {
-                val prev = PlaylistStore.prevIndex(applicationContext)
-                if (PlaylistStore.entries(applicationContext).size > 1 && prev >= 0) {
-                    playIndex(prev)
-                }
-            }
+            ACTION_NEXT -> playNext()
+            ACTION_PREV -> playPrev()
             ACTION_SEEK -> {
                 val pos = intent.getIntExtra(EXTRA_POSITION_MS, 0)
                 exoPlayer?.seekTo(pos.toLong())
@@ -393,7 +473,7 @@ class ExoPlaybackService : Service() {
         exoPlayer?.clearMediaItems()
 
         PlaylistStore.load(appCtx)
-        val list = PlaylistStore.entries(appCtx)
+        val list = PlaylistStore.queueEntries(appCtx)
         val resolvedIndex = if (!targetUrl.isNullOrBlank()) {
             list.indexOfFirst { it.videoUrl == targetUrl }
         } else {
@@ -404,9 +484,59 @@ class ExoPlaybackService : Service() {
             stopSelf()
             return
         }
-        PlaylistStore.setCurrent(appCtx, resolvedIndex)
+        requestAudioFocus()
+        PlaylistStore.queueSetCurrent(appCtx, resolvedIndex)
         val entry = list[resolvedIndex]
         paused = false
+
+        // Local pointer files (folder import / downloads) play directly — no resolve,
+        // no cache download. Content URI wins when the SAF grant is still valid.
+        val localUri = LocalFolderImporter.localUriOf(entry)
+        if (localUri != null) {
+            startForegroundCompat(buildNotification(entry, loading = false, playing = false, pausedNow = false))
+            publishState(isLoading = false, isPlaying = false, title = entry.title, videoUrl = entry.videoUrl)
+            updateMetadata(entry, 0)
+            try {
+                val mediaItem = MediaItem.fromUri(localUri)
+                    .buildUpon()
+                    .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
+                        .setTitle(entry.title)
+                        .setArtist(entry.uploader)
+                        .build())
+                    .build()
+                exoPlayer?.setMediaItem(mediaItem)
+                exoPlayer?.prepare()
+                exoPlayer?.playWhenReady = true
+            } catch (t: Exception) {
+                CrashLogger.log(appCtx, t, "local uri playback")
+                publishError("Gagal memuat file lokal: ${t.message ?: t.javaClass.simpleName}")
+                stopSelf()
+            }
+            return
+        }
+        val localPointerFile = LocalFolderImporter.localPathOf(entry)
+        if (localPointerFile != null) {
+            startForegroundCompat(buildNotification(entry, loading = false, playing = false, pausedNow = false))
+            publishState(isLoading = false, isPlaying = false, title = entry.title, videoUrl = entry.videoUrl)
+            updateMetadata(entry, 0)
+            try {
+                val mediaItem = MediaItem.fromUri(Uri.fromFile(localPointerFile))
+                    .buildUpon()
+                    .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
+                        .setTitle(entry.title)
+                        .setArtist(entry.uploader)
+                        .build())
+                    .build()
+                exoPlayer?.setMediaItem(mediaItem)
+                exoPlayer?.prepare()
+                exoPlayer?.playWhenReady = true
+            } catch (t: Exception) {
+                CrashLogger.log(appCtx, t, "local path playback")
+                publishError("Gagal memuat file lokal: ${t.message ?: t.javaClass.simpleName}")
+                stopSelf()
+            }
+            return
+        }
 
         val local = AudioCache.existing(appCtx, entry)
         startForegroundCompat(buildNotification(entry, loading = local == null, playing = false, pausedNow = false))
@@ -444,7 +574,9 @@ class ExoPlaybackService : Service() {
                 }
                 if (currentGen != playGeneration) return@launch
                 // Refresh entry after possible resolve (streamUrl may have been updated)
-                val refreshedEntry = PlaylistStore.entries(appCtx).firstOrNull { it.videoUrl == entry.videoUrl } ?: entry
+                val refreshedEntry = PlaylistStore.queueEntries(appCtx).firstOrNull { it.videoUrl == entry.videoUrl }
+                    ?: PlaylistStore.playlists(appCtx).flatMap { it.entries }.firstOrNull { it.videoUrl == entry.videoUrl }
+                    ?: entry
                 val uriToPlay = streamUrl
                 if (!uriToPlay.isNullOrBlank()) {
                     val mediaItem = MediaItem.fromUri(uriToPlay)
@@ -497,7 +629,9 @@ class ExoPlaybackService : Service() {
                 stopSelf()
                 return@launch
             }
-            val refreshed = PlaylistStore.entries(appCtx).firstOrNull { it.videoUrl == entry.videoUrl } ?: entry
+            val refreshed = PlaylistStore.queueEntries(appCtx).firstOrNull { it.videoUrl == entry.videoUrl }
+                ?: PlaylistStore.playlists(appCtx).flatMap { it.entries }.firstOrNull { it.videoUrl == entry.videoUrl }
+                ?: entry
             val mediaItem = try {
                 MediaItem.fromUri(Uri.fromFile(ready))
                     .buildUpon()
@@ -532,6 +666,7 @@ class ExoPlaybackService : Service() {
 
     private fun stopPlayback() {
         currentGen = ++playGeneration
+        abandonAudioFocus()
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
         paused = false
@@ -560,7 +695,7 @@ class ExoPlaybackService : Service() {
         videoUrl: String? = null,
         isPaused: Boolean = false
     ) {
-        val entry = PlaylistStore.current(applicationContext)
+        val entry = entryForPlayback()
         val prev = PlaybackStateHolder.state.value
         // Callers (BUFFERING/READY) often pass no title/videoUrl; keep the values already
         // published (or fall back to the current playlist entry) so the home player panel
@@ -578,7 +713,7 @@ class ExoPlaybackService : Service() {
     }
 
     private fun publishError(message: String) {
-        val entry = PlaylistStore.current(applicationContext)
+        val entry = entryForPlayback()
         val prev = PlaybackStateHolder.state.value
         PlaybackStateHolder.state.value = PlaybackUiState(
             isLoading = false,
