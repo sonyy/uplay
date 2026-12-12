@@ -16,7 +16,9 @@ import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import android.net.Uri
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.common.PlaybackException
@@ -111,7 +113,7 @@ class ExoPlaybackService : Service() {
         // googlevideo returns HTTP 403 when the request carries OkHttp's default
         // "okhttp/x" User-Agent. Send a browser-style UA + referer/origin so
         // progressive audio streaming is accepted (matches AudioCache's download UA).
-        val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
+        val httpDataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
             .setDefaultRequestProperties(
                 mapOf(
                     "User-Agent" to AudioCache.USER_AGENT,
@@ -120,6 +122,9 @@ class ExoPlaybackService : Service() {
                     "Accept" to "*/*"
                 )
             )
+        // DefaultDataSource routes by scheme: file/content -> local, http(s) -> our OkHttp.
+        // This prevents "Malformed URL" when a cached local path/URI is ever played.
+        val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
 
         val mediaSourceFactory = ProgressiveMediaSource.Factory(dataSourceFactory)
 
@@ -410,7 +415,7 @@ class ExoPlaybackService : Service() {
 
         if (local != null) {
             try {
-                val mediaItem = MediaItem.fromUri(local.absolutePath)
+                val mediaItem = MediaItem.fromUri(Uri.fromFile(local))
                     .buildUpon()
                     .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
                         .setTitle(entry.title)
@@ -494,7 +499,7 @@ class ExoPlaybackService : Service() {
             }
             val refreshed = PlaylistStore.entries(appCtx).firstOrNull { it.videoUrl == entry.videoUrl } ?: entry
             val mediaItem = try {
-                MediaItem.fromUri(ready.absolutePath)
+                MediaItem.fromUri(Uri.fromFile(ready))
                     .buildUpon()
                     .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
                         .setTitle(refreshed.title)
