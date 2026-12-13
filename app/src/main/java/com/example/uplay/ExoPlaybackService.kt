@@ -540,6 +540,13 @@ class ExoPlaybackService : Service() {
             stopSelf()
             return
         }
+        val target = list[resolvedIndex]
+        val isLocal = !target.localPath.isNullOrBlank() || !target.localUri.isNullOrBlank()
+        if (!isLocal && !NetworkPolicy.canUseNetwork(appCtx)) {
+            publishError(NetworkPolicy.BLOCKED_MESSAGE)
+            stopSelf()
+            return
+        }
         requestAudioFocus()
         PlaylistStore.queueSetCurrent(appCtx, resolvedIndex)
         val entry = list[resolvedIndex]

@@ -69,6 +69,11 @@ class ChannelActivity : AppCompatActivity() {
 
     private fun loadChannel() {
         if (loading) return
+        if (!NetworkPolicy.canUseNetwork(this)) {
+            android.widget.Toast.makeText(this, NetworkPolicy.BLOCKED_MESSAGE, android.widget.Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
         loading = true
         binding.progress.visibility = View.VISIBLE
         lifecycleScope.launch {

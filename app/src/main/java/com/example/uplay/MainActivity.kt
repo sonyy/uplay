@@ -298,6 +298,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun fetchSearch(reset: Boolean) {
         if (loading) return
+        // Empty query (e.g. keyword cleared, then scrolling/refreshing) must not hit
+        // the network or spin forever: keep whatever results are already on screen.
+        if (currentQuery.isBlank()) return
+        if (!NetworkPolicy.canUseNetwork(this)) {
+            Toast.makeText(this, NetworkPolicy.BLOCKED_MESSAGE, Toast.LENGTH_LONG).show()
+            return
+        }
         loading = true
         showLoading(true)
         lifecycleScope.launch {
