@@ -47,6 +47,11 @@ class MainActivity : AppCompatActivity() {
     private var playJob: Job? = null
     private val suggestHandler = Handler(Looper.getMainLooper())
     private val historyDropdownHandler = Handler(Looper.getMainLooper())
+    private val showHistoryRunnable = Runnable { tryShowHistoryDropDown() }
+
+    // First dropdown row is the clear-history action. It is matched by position (row 0),
+    // never by text, so it can never be pasted into the query field.
+    private val clearHistoryLabel = "\uD83D\uDDD1"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -343,6 +348,10 @@ class MainActivity : AppCompatActivity() {
         binding.etQuery.threshold = 1
         binding.etQuery.setOnItemClickListener { parent, _, position, _ ->
             val value = parent.getItemAtPosition(position)?.toString().orEmpty()
+            if (position == 0 && value == clearHistoryLabel) {
+                clearSearchHistoryFromDropdown()
+                return@setOnItemClickListener
+            }
             if (value.isNotBlank()) {
                 binding.etQuery.setText(value)
                 binding.etQuery.setSelection(value.length)
@@ -398,32 +407,25 @@ class MainActivity : AppCompatActivity() {
         if (!binding.etQuery.text.isNullOrEmpty()) return
         val history = HistoryStore.getSearchHistory(this)
         if (history.isEmpty()) return
-        val dialogBinding = com.example.uplay.databinding.ViewHistoryDialogBinding.inflate(layoutInflater)
-        val adapter = ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, history)
-        dialogBinding.historyList.adapter = adapter
-        val dialog = AlertDialog.Builder(this)
-            .setView(dialogBinding.root)
-            .setNegativeButton("Tutup", null)
-            .create()
-        dialogBinding.historyList.setOnItemClickListener { _, _, position, _ ->
-            val value = history.getOrNull(position).orEmpty()
-            if (value.isNotBlank()) {
-                binding.etQuery.setText(value)
-                binding.etQuery.setSelection(value.length)
-                dialog.dismiss()
-                submitSearch()
-            }
+        val rows = listOf(clearHistoryLabel) + history
+        val adapterSug = ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, rows)
+        binding.etQuery.setAdapter(adapterSug)
+        // adjustResize relayouts the window when the IME opens, which can dismiss the popup.
+        // Show now and again shortly after so history appears as soon as the keyboard is up.
+        historyDropdownHandler.removeCallbacks(showHistoryRunnable)
+        historyDropdownHandler.post(showHistoryRunnable)
+        historyDropdownHandler.postDelayed(showHistoryRunnable, 250)
+    }
+
+    private fun tryShowHistoryDropDown() {
+        if (!binding.etQuery.hasFocus()) return
+        if (!binding.etQuery.text.isNullOrEmpty()) return
+        val count = binding.etQuery.adapter?.count ?: 0
+        if (count == 0) return
+        try {
+            binding.etQuery.showDropDown()
+        } catch (_: Exception) {
         }
-        dialogBinding.btnClearHistoryTop.setOnClickListener {
-            clearSearchHistoryFromDropdown()
-            dialog.dismiss()
-        }
-        // adjustResize relayouts when the IME opens; showing immediately can be
-        // swallowed by that relayout, so post like the old dropdown did.
-        historyDropdownHandler.removeCallbacksAndMessages(null)
-        historyDropdownHandler.postDelayed({
-            if (!dialog.isShowing && !isFinishing && !isDestroyed) dialog.show()
-        }, 250)
     }
 
     private fun clearSearchHistoryFromDropdown() {
