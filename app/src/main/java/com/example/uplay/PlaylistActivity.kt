@@ -564,6 +564,7 @@ class PlaylistActivity : AppCompatActivity() {
         AudioStreamPlayerFacade.yieldToVideo(this)
         val intent = Intent(this, VideoPlayerActivity::class.java).apply {
             putExtra(VideoPlayerActivity.EXTRA_TITLE, entry.title)
+            putExtra(VideoPlayerActivity.EXTRA_AUTOPLAY, true)
             // Always carry the page URL so the player can fall back to streaming when the
             // local copy turns out to be unreadable (scoped storage / deleted file).
             if (entry.videoUrl.isNotBlank()) putExtra(VideoPlayerActivity.EXTRA_PAGE_URL, entry.videoUrl)
@@ -792,6 +793,12 @@ class PlaylistAdapter(
             val pos = holder.bindingAdapterPosition
             if (pos != RecyclerView.NO_POSITION) onPlayClick(pos)
         }
+        // Already an MP3 on device: nothing to download or convert.
+        val localSource = entry.localPath?.takeIf { it.isNotBlank() }
+            ?: entry.localUri?.takeIf { it.isNotBlank() }
+        val alreadyMp3 = localSource?.substringAfterLast('.', "")?.equals("mp3", true) == true
+        holder.btnDownload.isEnabled = !alreadyMp3
+        holder.btnDownload.alpha = if (alreadyMp3) 0.35f else 1f
         holder.btnVideo.visibility = if (canPlayVideo(entry)) View.VISIBLE else View.GONE
         holder.btnVideo.setOnClickListener {
             val pos = holder.bindingAdapterPosition

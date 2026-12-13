@@ -144,6 +144,7 @@ class ChannelActivity : AppCompatActivity() {
         startActivity(android.content.Intent(this, VideoPlayerActivity::class.java).apply {
             putExtra(VideoPlayerActivity.EXTRA_PAGE_URL, item.url)
             putExtra(VideoPlayerActivity.EXTRA_TITLE, item.name)
+            putExtra(VideoPlayerActivity.EXTRA_AUTOPLAY, true)
         })
     }
 
