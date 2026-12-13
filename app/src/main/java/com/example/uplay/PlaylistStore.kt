@@ -77,6 +77,38 @@ data class NamedPlaylist(
     }
 }
 
+/**
+ * Download this entry's audio into the playlist's own folder (folder-linked playlists
+ * only), so the folder sync picks it up as a real file. Runs on the caller's IO scope;
+ * returns the written path, or null when there is nothing to download (already local,
+ * no folder, or the network is gated off).
+ */
+suspend fun downloadAudioIntoPlaylistFolder(
+    context: android.content.Context,
+    playlistId: String,
+    entry: PlaylistEntry
+): String? {
+    if (entry.videoUrl.isBlank() || entry.videoUrl.startsWith("content://")) return null
+    if (!entry.localPath.isNullOrBlank() || !entry.localUri.isNullOrBlank()) return null
+    val playlist = PlaylistStore.playlists(context).firstOrNull { it.id == playlistId } ?: return null
+    val sourceUri = playlist.sourceUri?.takeIf { it.isNotBlank() } ?: return null
+    if (!com.example.uplay.NetworkPolicy.canUseNetwork(context)) return null
+    val app = context.applicationContext
+    val url = com.example.uplay.AudioPrefetcher.resolveUrlForStreaming(app, entry) ?: return null
+    val cached = com.example.uplay.AudioPrefetcher.ensureCached(app, entry.copy(streamUrl = url))
+        ?: return null
+    val ext = entry.formatSuffix?.takeIf { it.isNotBlank() } ?: "m4a"
+    val base = entry.title.replace(Regex("[^a-zA-Z0-9._\\- ]"), "_").trim().take(80).ifBlank { "audio" }
+    val written = com.example.uplay.download.SaveFolder.writeToTree(
+        app,
+        android.net.Uri.parse(sourceUri),
+        cached,
+        "$base.$ext",
+        "audio/*"
+    )
+    return written
+}
+
 // Playback queue = one active playlist (main by default). Custom lists are playable
 // in place: next/prev walk the active list, and playing a custom item never copies
 // it into main.

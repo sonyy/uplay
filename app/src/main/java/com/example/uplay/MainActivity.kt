@@ -247,6 +247,7 @@ class MainActivity : AppCompatActivity() {
                     val target = playlists.getOrNull(which) ?: return@setItems
                     resolveAudioPointer(entry) { enriched ->
                         val idx = PlaylistStore.addToPlaylist(this, target.id, enriched)
+                        downloadIntoFolderIfLinked(target.id, enriched)
                         AudioPrefetcher.prefetch(this, enriched)
                     val pos = if (idx >= 0) idx + 1 else target.entries.size + 1
                     Toast.makeText(this, "Ditambah ke ${target.name} (#$pos)", Toast.LENGTH_SHORT).show()
@@ -279,6 +280,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Folder-linked playlist: also download the audio file INTO that folder, so the
+    // folder sync keeps it as a real local file (same result as a normal play's
+    // pointer, but as a file on disk in the playlist's folder).
+    private fun downloadIntoFolderIfLinked(playlistId: String, entry: PlaylistEntry) {
+        val target = PlaylistStore.playlists(this).firstOrNull { it.id == playlistId } ?: return
+        if (target.sourceUri.isNullOrBlank()) return
+        lifecycleScope.launch(Dispatchers.IO) {
+            val path = runCatching {
+                downloadAudioIntoPlaylistFolder(this@MainActivity, playlistId, entry)
+            }.getOrNull() ?: return@launch
+            PlaylistStore.updateLocalPath(this@MainActivity, entry.videoUrl, path)
+        }
+    }
+
     private fun promptCreatePlaylistAndAdd(entry: PlaylistEntry) {
         val input = android.widget.EditText(this)
         input.hint = "Nama playlist"
@@ -294,6 +309,7 @@ class MainActivity : AppCompatActivity() {
                 val created = PlaylistStore.createPlaylist(this, name)
                 resolveAudioPointer(entry) { enriched ->
                     PlaylistStore.addToPlaylist(this, created.id, enriched)
+                    downloadIntoFolderIfLinked(created.id, enriched)
                     AudioPrefetcher.prefetch(this, enriched)
                     Toast.makeText(this, "Ditambah ke ${created.name}", Toast.LENGTH_SHORT).show()
                     startActivity(
