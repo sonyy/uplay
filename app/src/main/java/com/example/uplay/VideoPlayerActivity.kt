@@ -89,6 +89,9 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var currentAudioUrl: String? = null
     private var qualityOptions: List<VideoOption> = emptyList()
     private var selectedQualityHeight = -1
+    private var reachedReady = false
+    private var bufferingSinceMs = 0L
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private val statePrefs by lazy { getSharedPreferences("video_state", MODE_PRIVATE) }
 
@@ -105,7 +108,15 @@ class VideoPlayerActivity : AppCompatActivity() {
                     exo.pause()
                 }
             }
-            AudioManager.AUDIOFOCUS_GAIN -> focusPausedByExternal = false
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                focusPausedByExternal = false
+                // If focus arrived after prepare (or was denied at start), playback may be
+                // armed but never started; re-arm it so buffering ends on its own.
+                val exo = player
+                if (!reachedReady && exo != null && exo.playbackState != androidx.media3.common.Player.STATE_ENDED) {
+                    exo.play()
+                }
+            }
         }
     }
 
@@ -247,11 +258,13 @@ class VideoPlayerActivity : AppCompatActivity() {
                 publishSessionState(exo, isPlaying)
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == androidx.media3.common.Player.STATE_READY &&
-                    !seekApplied && pendingSeekMs > 0
-                ) {
-                    seekApplied = true
-                    exo.seekTo(pendingSeekMs.coerceAtMost(exo.duration.coerceAtLeast(0L)))
+                if (playbackState == androidx.media3.common.Player.STATE_READY) {
+                    reachedReady = true
+                    bufferingSinceMs = 0L
+                    if (!seekApplied && pendingSeekMs > 0) {
+                        seekApplied = true
+                        exo.seekTo(pendingSeekMs.coerceAtMost(exo.duration.coerceAtLeast(0L)))
+                    }
                 }
                 publishSessionState(exo, exo.isPlaying)
             }
@@ -377,6 +390,10 @@ class VideoPlayerActivity : AppCompatActivity() {
             }
             exo.setMediaSource(buildSource(factory, currentVideoUrl!!, currentAudioUrl))
             exo.prepare()
+            // Nothing may clear this between prepare and READY: an unlucky focus/order race
+            // left the player buffering forever until a manual +15s seek restarted loading.
+            if (pendingPlay) exo.playWhenReady = true
+            mainHandler.postDelayed(bufferingWatchdog, 3_000L)
             applySavedSubtitleChoice(exo)
         }
     }
@@ -490,6 +507,23 @@ class VideoPlayerActivity : AppCompatActivity() {
         finish()
     }
 
+    private val bufferingWatchdog = object : Runnable {
+        override fun run() {
+            val exo = player ?: return
+            if (exo.playbackState == androidx.media3.common.Player.STATE_ENDED) return
+            if (exo.playbackState == androidx.media3.common.Player.STATE_BUFFERING) {
+                if (bufferingSinceMs == 0L) {
+                    bufferingSinceMs = android.os.SystemClock.elapsedRealtime()
+                } else if (android.os.SystemClock.elapsedRealtime() - bufferingSinceMs > 12_000L) {
+                    // A seek is what users do to unstick a stuck loader; do it for them once.
+                    bufferingSinceMs = 0L
+                    exo.seekTo(exo.currentPosition.coerceAtLeast(15_000L))
+                }
+                mainHandler.postDelayed(this, 3_000L)
+            }
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         player?.let { exo ->
@@ -524,6 +558,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(bufferingWatchdog)
         VideoPlaybackRegistry.detach(this)
         stopService(Intent(this, VideoPlaybackService::class.java))
         abandonAudioFocus()
