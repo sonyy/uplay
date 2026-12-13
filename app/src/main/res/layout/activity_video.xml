@@ -15,6 +15,23 @@
         app:use_controller="true" />
 
     <TextView
+        android:id="@+id/btnAudio"
+        android:layout_width="wrap_content"
+        android:layout_height="44dp"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="140dp"
+        android:layout_marginBottom="72dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:gravity="center"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:text="Audio"
+        android:textColor="#E3E3E3"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <TextView
         android:id="@+id/btnQuality"
         android:layout_width="wrap_content"
         android:layout_height="44dp"

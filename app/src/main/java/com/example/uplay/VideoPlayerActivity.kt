@@ -31,6 +31,7 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.example.uplay.databinding.ActivityVideoBinding
 import com.example.uplay.extractor.Extractor
+import com.example.uplay.extractor.AudioOption
 import com.example.uplay.extractor.SubtitleOption
 import com.example.uplay.extractor.VideoOption
 import com.example.uplay.extractor.pickCompanionAudio
@@ -89,6 +90,8 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var currentAudioUrl: String? = null
     private var qualityOptions: List<VideoOption> = emptyList()
     private var selectedQualityHeight = -1
+    private var audioOptions: List<AudioOption> = emptyList()
+    private var selectedAudioUrl: String? = null
     private var reachedReady = false
     private var bufferingSinceMs = 0L
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -160,13 +163,9 @@ class VideoPlayerActivity : AppCompatActivity() {
             toggleOrientation()
         }
         binding.btnQuality.setOnClickListener { showQualityPicker() }
-        binding.playerView.setControllerVisibilityListener(object : androidx.media3.ui.PlayerView.ControllerVisibilityListener {
-            override fun onVisibilityChanged(visibility: Int) {
-                binding.btnQuality.visibility =
-                    if (visibility == android.view.View.VISIBLE && qualityOptions.isNotEmpty())
-                        android.view.View.VISIBLE else android.view.View.GONE
-            }
-        })
+        binding.btnAudio.setOnClickListener { showAudioPicker() }
+        // Quality stays reachable in fullscreen even while the controller auto-hides
+        // during buffering/playback; it only appears once a stream offers choices.
 
         audioManager = getSystemService(AudioManager::class.java)
         val focusGranted = requestAudioFocus()
@@ -372,7 +371,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             selectedQualityHeight = statePrefs.getInt("qualityHeight", -1)
             binding.btnQuality.text = qualityLabel(pickedQuality())
             binding.btnQuality.visibility =
-                if (qualityOptions.size > 1) android.view.View.VISIBLE else android.view.View.GONE
+                if (qualityOptions.isNotEmpty()) android.view.View.VISIBLE else android.view.View.GONE
 
             val factory = ProgressiveMediaSource.Factory(dataSourceFactory)
                 .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(3))
@@ -382,12 +381,19 @@ class VideoPlayerActivity : AppCompatActivity() {
                 return@launch
             }
             currentVideoUrl = picked.url
+            audioOptions = bundle.audios.filter { !it.url.isNullOrBlank() }
+            selectedAudioUrl = statePrefs.getString("audioUrl", null)
+                ?.takeIf { saved -> audioOptions.any { it.url == saved } }
             currentAudioUrl = if (picked.isVideoOnly) {
-                (pickCompanionAudio(bundle.audios, picked.formatSuffix)
-                    ?: preferOriginalLanguage(bundle.audios))?.url
+                pickedAudio()?.url
+                    ?: (pickCompanionAudio(audioOptions, picked.formatSuffix)
+                        ?: preferOriginalLanguage(audioOptions))?.url
             } else {
                 null
             }
+            binding.btnAudio.visibility =
+                if (picked.isVideoOnly && audioOptions.size > 1) android.view.View.VISIBLE else android.view.View.GONE
+            binding.btnAudio.text = pickedAudio()?.label?.take(18) ?: "Audio"
             exo.setMediaSource(buildSource(factory, currentVideoUrl!!, currentAudioUrl))
             exo.prepare()
             // Nothing may clear this between prepare and READY: an unlucky focus/order race
@@ -456,7 +462,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             bundle.videoOnly.filter { !it.url.isNullOrBlank() })
         return all.sortedWith(
             compareByDescending<VideoOption> { it.height }.thenBy { if (it.isVideoOnly) 1 else 0 }
-        ).distinctBy { it.height }
+        ).distinctBy { Triple(it.height, it.formatSuffix, it.isVideoOnly) }
     }
 
     private fun pickedQuality(): VideoOption? {
@@ -496,6 +502,37 @@ class VideoPlayerActivity : AppCompatActivity() {
                 exo.playWhenReady = wasPlaying
                 applySavedSubtitleChoice(exo)
                 binding.btnQuality.text = qualityLabel(picked)
+                dialog.dismiss()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun pickedAudio(): AudioOption? =
+        audioOptions.firstOrNull { it.url == selectedAudioUrl }
+
+    private fun showAudioPicker() {
+        val exo = player ?: return
+        val videoUrl = currentVideoUrl ?: return
+        val labels = audioOptions.map { it.label }.toTypedArray()
+        val checked = audioOptions.indexOfFirst { it.url == currentAudioUrl }.coerceAtLeast(0)
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Audio")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                val chosen = audioOptions.getOrNull(which) ?: return@setSingleChoiceItems
+                selectedAudioUrl = chosen.url
+                statePrefs.edit().putString("audioUrl", chosen.url).apply()
+                val factory = ProgressiveMediaSource.Factory(dataSourceFactory)
+                    .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(3))
+                pendingSeekMs = exo.currentPosition
+                seekApplied = false
+                val wasPlaying = exo.playWhenReady
+                currentAudioUrl = chosen.url
+                exo.setMediaSource(buildSource(factory, videoUrl, currentAudioUrl))
+                exo.prepare()
+                exo.playWhenReady = wasPlaying
+                applySavedSubtitleChoice(exo)
+                binding.btnAudio.text = chosen.label.take(18)
                 dialog.dismiss()
             }
             .setNegativeButton("Batal", null)
