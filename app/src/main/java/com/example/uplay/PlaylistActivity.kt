@@ -34,6 +34,7 @@ class PlaylistActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_PLAYLIST_ID = "playlist_id"
         private const val REQ_IMPORT_FOLDER = 4101
+        private val VIDEO_SUFFIXES = setOf("mp4", "m4v", "mkv", "webm", "mov", "3gp")
     }
 
     private lateinit var binding: ActivityPlaylistBinding
@@ -462,12 +463,44 @@ class PlaylistActivity : AppCompatActivity() {
     private fun onPlayPauseAt(position: Int) {
         val playlist = currentPlaylist()
         val entry = playlist.entries.getOrNull(position) ?: return
+        if (isVideoEntry(entry)) {
+            openVideo(entry)
+            return
+        }
         val st = PlaybackStateHolder.state.value
         if (st.videoUrl == entry.videoUrl) {
             AudioStreamPlayerFacade.toggleCurrent(this)
         } else {
             AudioStreamPlayerFacade.playFromPlaylist(this, playlist.id, position)
         }
+        adapter.refreshPlaybackState()
+    }
+
+    private fun isVideoEntry(entry: PlaylistEntry): Boolean {
+        val mime = entry.localUri?.takeIf { it.isNotBlank() }
+            ?.let { runCatching { contentResolver.getType(Uri.parse(it)) }.getOrNull() }
+        if (mime != null) return mime.startsWith("video/")
+        if (entry.streamUrl != null) return false
+        val suffix = entry.localPath?.substringAfterLast('.', "")?.lowercase().orEmpty()
+        return suffix in VIDEO_SUFFIXES
+    }
+
+    private fun openVideo(entry: PlaylistEntry) {
+        if (PlaybackStateHolder.state.value.isPlaying) AudioStreamPlayerFacade.pause(this)
+        val intent = Intent(this, VideoPlayerActivity::class.java).apply {
+            putExtra(VideoPlayerActivity.EXTRA_TITLE, entry.title)
+            val localUri = entry.localUri?.takeIf { it.isNotBlank() }
+            val localPath = entry.localPath?.takeIf { it.isNotBlank() }
+            when {
+                localUri != null -> putExtra(VideoPlayerActivity.EXTRA_LOCAL_URI, localUri)
+                localPath != null -> putExtra(
+                    VideoPlayerActivity.EXTRA_LOCAL_URI,
+                    Uri.fromFile(java.io.File(localPath)).toString()
+                )
+                else -> putExtra(VideoPlayerActivity.EXTRA_PAGE_URL, entry.videoUrl)
+            }
+        }
+        startActivity(intent)
         adapter.refreshPlaybackState()
     }
 
