@@ -430,6 +430,24 @@ class MainActivity : AppCompatActivity() {
         sheet.show(supportFragmentManager, "download")
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Many OEM "island" taps simply relaunch the app with the launcher intent, which
+        // lands on this screen while the video is still alive below/behind the task.
+        // Send the user back to the live video (singleTop + CLEAR_TOP reuses the instance,
+        // so position/volume/orientation stay exactly as they were).
+        if (!isFinishing && !isDestroyed && VideoPlaybackRegistry.hasLiveVideo()) {
+            startActivity(
+                android.content.Intent(this, VideoPlayerActivity::class.java).apply {
+                    addFlags(
+                        android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                            android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    )
+                }
+            )
+        }
+    }
+
     override fun onDestroy() {
         // Intentionally do not stop PlaybackService: audio keeps playing in background / screen locked.
         playJob?.cancel()

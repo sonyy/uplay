@@ -112,6 +112,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         supportActionBar?.hide()
+        VideoPlaybackRegistry.attach(this)
         binding.btnRotate.setOnClickListener { toggleOrientation() }
 
         audioManager = getSystemService(AudioManager::class.java)
@@ -318,7 +319,30 @@ class VideoPlayerActivity : AppCompatActivity() {
         finish()
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Coming back from the island/lockscreen keeps the same instance and player;
+        // only the system bars need to be hidden again after the stop/start cycle.
+        applyFullscreen()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Keep the original intent: it carries the page/local extras a later
+        // recreation needs. The redirect intent only asks for focus.
+        applyFullscreen()
+    }
+
+    private fun applyFullscreen() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, binding.root).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
     override fun onDestroy() {
+        VideoPlaybackRegistry.detach(this)
         abandonAudioFocus()
         mediaSession?.isActive = false
         mediaSession?.release()
