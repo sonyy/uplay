@@ -446,6 +446,9 @@ class ExoPlaybackService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Android kills a startForegroundService() caller that does not reach startForeground()
+        // within ~5s. Enter the foreground before any store read or network resolution.
+        startForegroundCompat(buildStartupNotification())
         when (intent?.action) {
             ACTION_PLAY_INDEX -> {
                 val playlistId = intent.getStringExtra(EXTRA_PLAYLIST_ID)
@@ -782,6 +785,18 @@ class ExoPlaybackService : Service() {
             .build()
         mediaSession?.setPlaybackState(ps)
     }
+
+    private fun buildStartupNotification(): Notification =
+        Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("Uplay")
+            .setContentText("Menyiapkan pemutaran…")
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setShowWhen(false)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setContentIntent(mainPendingIntent())
+            .build()
 
     private fun buildNotification(entry: PlaylistEntry, loading: Boolean, playing: Boolean, pausedNow: Boolean): Notification {
         val builder = Notification.Builder(this, CHANNEL_ID)

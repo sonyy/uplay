@@ -71,20 +71,23 @@ class DownloadBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun loadStreams() {
-        binding.progress.visibility = View.VISIBLE
-        binding.optionsContainer.visibility = View.GONE
-        binding.errorText.visibility = View.GONE
+        val b = _binding ?: return
+        b.progress.visibility = View.VISIBLE
+        b.optionsContainer.visibility = View.GONE
+        b.errorText.visibility = View.GONE
         viewLifecycleOwner.lifecycleScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { Extractor.getStream(videoUrl) }
+                if (_binding == null) return@launch
                 bundle = result
                 bindOptions(result)
             } catch (e: Exception) {
                 e.printStackTrace()
-                binding.errorText.visibility = View.VISIBLE
-                binding.errorText.text = "Gagal mengambil link: ${e.message}"
+                val view = _binding ?: return@launch
+                view.errorText.visibility = View.VISIBLE
+                view.errorText.text = "Gagal mengambil link: ${e.message}"
             } finally {
-                binding.progress.visibility = View.GONE
+                _binding?.progress?.visibility = View.GONE
             }
         }
     }
