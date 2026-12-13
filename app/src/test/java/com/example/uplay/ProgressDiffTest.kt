@@ -1,6 +1,7 @@
 package com.example.uplay
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ProgressDiffTest {
@@ -26,5 +27,22 @@ class ProgressDiffTest {
         val old = mapOf("u://a" to p(5, 10), "u://b" to p(3, 10))
         val fresh = mapOf("u://a" to p(6, 10), "u://b" to p(3, 10))
         assertEquals(listOf(0), progressDirtyIndices(old, fresh, items))
+    }
+
+    @Test fun convertedItemShowsNoBar() {
+        val converted = PlaylistEntry("u://a", "A", "x", localPath = "/tmp/a.m4a")
+        assertNull(progressForEntry(converted, mapOf("u://a" to p(5, 10))))
+    }
+
+    @Test fun finishedProgressShowsNoBar() {
+        assertNull(progressForEntry(item("u://a"), mapOf("u://a" to p(10, 10))))
+    }
+
+    @Test fun runningDownloadStillShowsBar() {
+        assertEquals(p(5, 10), progressForEntry(item("u://a"), mapOf("u://a" to p(5, 10))))
+    }
+
+    @Test fun missingEntryShowsNoBar() {
+        assertNull(progressForEntry(item("u://a"), emptyMap()))
     }
 }
