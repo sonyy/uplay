@@ -59,6 +59,7 @@ class MainActivity : AppCompatActivity() {
             onVideoClick = { item -> showDownloadSheet(item) },
             onChannelClick = { item -> openChannel(item) },
             onPlayClick = { item -> onPlayItem(item) },
+            onPlayVideoClick = { item -> onPlayVideo(item) },
             onAddToPlaylistClick = { item -> onAddToPlaylist(item) },
             playingUrlProvider = { PlaybackStateHolder.state.value.videoUrl },
             isActivelyPlayingProvider = { val s = PlaybackStateHolder.state.value; s.isPlaying || s.isLoading }
@@ -213,6 +214,14 @@ class MainActivity : AppCompatActivity() {
             this,
             PlaylistEntry(videoUrl = item.url, title = item.name, uploader = item.uploaderName)
         )
+    }
+
+    private fun onPlayVideo(item: VideoItem) {
+        if (PlaybackStateHolder.state.value.isPlaying) AudioStreamPlayerFacade.pause(this)
+        startActivity(Intent(this, VideoPlayerActivity::class.java).apply {
+            putExtra(VideoPlayerActivity.EXTRA_PAGE_URL, item.url)
+            putExtra(VideoPlayerActivity.EXTRA_TITLE, item.name)
+        })
     }
 
     private fun onAddToPlaylist(item: VideoItem) {
