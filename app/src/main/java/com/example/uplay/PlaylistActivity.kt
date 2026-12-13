@@ -530,7 +530,8 @@ class PlaylistActivity : AppCompatActivity() {
     inner class PlaylistItemTouchHelper : ItemTouchHelper.Callback() {
         override fun getMovementFlags(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder): Int {
             val dragFlags = ItemTouchHelper.UP or ItemTouchHelper.DOWN
-            val swipeFlags = ItemTouchHelper.START or ItemTouchHelper.END
+            // Swipe-left only: the red delete affordance appears under the row.
+            val swipeFlags = ItemTouchHelper.START
             return makeMovementFlags(dragFlags, swipeFlags)
         }
 
@@ -545,6 +546,38 @@ class PlaylistActivity : AppCompatActivity() {
             PlaylistStore.moveInPlaylist(this@PlaylistActivity, selectedPlaylistId, from, to)
             adapter.notifyItemMoved(from, to)
             return true
+        }
+
+        override fun onChildDraw(
+            c: android.graphics.Canvas,
+            recyclerView: RecyclerView,
+            viewHolder: RecyclerView.ViewHolder,
+            dX: Float,
+            dY: Float,
+            actionState: Int,
+            isCurrentlyActive: Boolean
+        ) {
+            super.onChildDraw(c, recyclerView, viewHolder, dX, dY, actionState, isCurrentlyActive)
+            if (actionState != ItemTouchHelper.ACTION_STATE_SWIPE || dX >= 0f) return
+            val item = viewHolder.itemView
+            val bg = android.graphics.Paint().apply { color = 0xFFB3261E.toInt() }
+            c.drawRect(
+                item.right + dX, item.top.toFloat(), item.right.toFloat(), item.bottom.toFloat(), bg
+            )
+            val icon = androidx.core.content.ContextCompat.getDrawable(
+                item.context, android.R.drawable.ic_menu_delete
+            ) ?: return
+            val margin = (item.height - icon.intrinsicHeight) / 2
+            val iconRight = item.right - margin
+            val iconLeft = iconRight - icon.intrinsicWidth
+            icon.setBounds(
+                iconLeft, item.top + margin,
+                iconRight, item.bottom - margin
+            )
+            androidx.core.graphics.drawable.DrawableCompat.setTintList(
+                icon, android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
+            )
+            icon.draw(c)
         }
 
         override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {

@@ -66,6 +66,10 @@ class SettingsActivity : AppCompatActivity() {
         binding.toolbar.setNavigationOnClickListener { finish() }
 
         loadCurrentPath()
+        binding.switchMobileData.isChecked = NetworkPolicy.allowMobileData(this)
+        binding.switchMobileData.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean(NetworkPolicy.KEY_ALLOW_MOBILE_DATA, checked).apply()
+        }
         setupClickListeners()
     }
 

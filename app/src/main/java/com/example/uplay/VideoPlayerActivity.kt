@@ -339,6 +339,11 @@ class VideoPlayerActivity : AppCompatActivity() {
     }.getOrDefault(false)
 
     private fun resolveAndPlay(exo: ExoPlayer, pageUrl: String) {
+        if (!NetworkPolicy.canUseNetwork(this)) {
+            Toast.makeText(this, NetworkPolicy.BLOCKED_MESSAGE, Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
         lifecycleScope.launch {
             val bundle = withContext(Dispatchers.IO) {
                 runCatching { Extractor.getStream(pageUrl) }.getOrNull()

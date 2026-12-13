@@ -662,6 +662,12 @@ class DownloadService : Service() {
         fun isRunning(id: String): Boolean = id in liveIds
 
         fun start(context: Context, task: DownloadTask) {
+            if (!com.example.uplay.NetworkPolicy.canUseNetwork(context)) {
+                task.state = DownloadState.FAILED
+                task.message = com.example.uplay.NetworkPolicy.BLOCKED_MESSAGE
+                HistoryStore.upsertDownload(context, task)
+                return
+            }
             HistoryStore.upsertDownload(context, task)
             val intent = Intent(context, DownloadService::class.java).apply {
                 action = ACTION_START
