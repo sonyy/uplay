@@ -511,6 +511,7 @@ class PlaylistAdapter(
 
     private var lastPlayingUrl: String? = null
     private var lastActivePositions: Set<Int> = emptySet()
+    private var lastPlaybackFlags: PlaybackFlags? = null
 
     fun setProgress(map: Map<String, AudioPrefetcher.PrefetchProgress>) {
         val old = progress
@@ -547,10 +548,18 @@ class PlaylistAdapter(
         positions.addAll(lastActivePositions)
         if (positions.isEmpty() && currentIndex in items.indices) positions.add(currentIndex)
         val notify = positions + lastActivePositions
-        val unchanged = st.videoUrl == lastPlayingUrl && positions == lastActivePositions
+        val flags = PlaybackFlags(st.isPlaying, st.isLoading, st.isPaused)
+        val needsRefresh = playbackRowsNeedRefresh(
+            prevUrl = lastPlayingUrl,
+            nextUrl = st.videoUrl,
+            prevFlags = lastPlaybackFlags,
+            nextFlags = flags,
+            positionsChanged = positions != lastActivePositions
+        )
         lastPlayingUrl = st.videoUrl
         lastActivePositions = positions
-        if (unchanged) return
+        lastPlaybackFlags = flags
+        if (!needsRefresh) return
         notify.forEach { if (it in items.indices) notifyItemChanged(it) }
     }
 
