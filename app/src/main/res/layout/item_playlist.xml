@@ -5,7 +5,7 @@
     android:layout_height="wrap_content"
     android:orientation="horizontal"
     android:gravity="center_vertical"
-    android:background="@drawable/bg_card"
+    android:background="@android:color/transparent"
     android:padding="10dp"
     android:layout_marginBottom="8dp">
 
@@ -16,16 +16,6 @@
         android:src="@android:drawable/ic_menu_sort_by_size"
         android:contentDescription="Geser untuk urutkan ulang"
         app:tint="#7A8496" />
-
-    <ImageView
-        android:id="@+id/ivPlayingEq"
-        android:layout_width="24dp"
-        android:layout_height="24dp"
-        android:layout_marginStart="4dp"
-        android:src="@android:drawable/ic_media_play"
-        android:contentDescription="Sedang diputar"
-        android:visibility="gone"
-        app:tint="#E3E3E3" />
 
     <LinearLayout
         android:layout_width="0dp"
@@ -113,16 +103,4 @@
         android:scaleType="fitCenter"
         android:padding="7dp"
         app:tint="#E3E3E3" />
-
-    <ImageButton
-        android:id="@+id/btnRemove"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
-        android:layout_marginStart="2dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
-        android:src="@android:drawable/ic_menu_delete"
-        android:contentDescription="Hapus dari playlist"
-        android:scaleType="fitCenter"
-        android:padding="7dp"
-        app:tint="#A8B0C0" />
 </LinearLayout>

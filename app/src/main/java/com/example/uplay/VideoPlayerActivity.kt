@@ -133,8 +133,12 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
         supportActionBar?.hide()
         VideoPlaybackRegistry.attach(this)
-        binding.btnRotate.setOnClickListener { toggleOrientation() }
-        binding.btnSubtitle.setOnClickListener { showSubtitlePicker() }
+        binding.btnClose.setOnClickListener { exitVideo() }
+        // Built-in PlayerView buttons: they hide/show with the rest of the controller,
+        // which is exactly the behaviour the custom buttons could not match.
+        binding.playerView.setFullscreenButtonClickListener {
+            toggleOrientation()
+        }
 
         audioManager = getSystemService(AudioManager::class.java)
         val focusGranted = requestAudioFocus()
@@ -294,6 +298,11 @@ class VideoPlayerActivity : AppCompatActivity() {
         runCatching { audioManager?.abandonAudioFocusRequest(buildFocusRequest()) }
     }
 
+    private fun exitVideo() {
+        player?.pause()
+        finish()
+    }
+
     private fun toggleOrientation() {
         requestedOrientation =
             if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
@@ -325,9 +334,6 @@ class VideoPlayerActivity : AppCompatActivity() {
             subtitleOptions = bundle.subtitles
             selectedSubtitleIndex = statePrefs.getInt("subtitleIndex", -1)
                 .takeIf { it in subtitleOptions.indices } ?: -1
-            binding.btnSubtitle.visibility =
-                if (subtitleOptions.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
-
             val factory = ProgressiveMediaSource.Factory(dataSourceFactory)
                 .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(3))
             val progressive = bundle.progressiveVideos
@@ -386,30 +392,6 @@ class VideoPlayerActivity : AppCompatActivity() {
         val videoSource = factory.createMediaSource(mediaItemWithSubtitle(videoUrl, subtitle))
         if (audioUrl.isNullOrBlank()) return videoSource
         return MergingMediaSource(videoSource, factory.createMediaSource(MediaItem.fromUri(audioUrl)))
-    }
-
-    private fun showSubtitlePicker() {
-        val exo = player ?: return
-        val videoUrl = currentVideoUrl ?: return
-        val labels = listOf("Mati") + subtitleOptions.map { it.label }
-        val checked = (selectedSubtitleIndex + 1).coerceIn(0, labels.lastIndex)
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("Subtitle")
-            .setSingleChoiceItems(labels.toTypedArray(), checked) { dialog, which ->
-                selectedSubtitleIndex = which - 1
-                statePrefs.edit().putInt("subtitleIndex", selectedSubtitleIndex).apply()
-                val factory = ProgressiveMediaSource.Factory(dataSourceFactory)
-                    .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(3))
-                pendingSeekMs = exo.currentPosition
-                seekApplied = false
-                val wasPlaying = exo.playWhenReady
-                exo.setMediaSource(buildSource(factory, videoUrl, currentAudioUrl))
-                exo.prepare()
-                exo.playWhenReady = wasPlaying
-                dialog.dismiss()
-            }
-            .setNegativeButton("Batal", null)
-            .show()
     }
 
     private fun fail() {
