@@ -249,6 +249,12 @@ class MainActivity : AppCompatActivity() {
                     AudioPrefetcher.prefetch(this, entry)
                     val pos = if (idx >= 0) idx + 1 else target.entries.size + 1
                     Toast.makeText(this, "Ditambah ke ${target.name} (#$pos)", Toast.LENGTH_SHORT).show()
+                    // Land on the playlist just added to (the screen otherwise reopens on
+                    // the last active one, which looks like the item never arrived).
+                    startActivity(
+                        Intent(this, PlaylistActivity::class.java)
+                            .putExtra(PlaylistActivity.EXTRA_PLAYLIST_ID, target.id)
+                    )
                 }
             }
             .setNegativeButton("Batal", null)
