@@ -341,7 +341,8 @@ object Extractor {
 
 // ponytail: public fallback instances; if they die, NewPipe path stays primary.
 private val PIPED_INSTANCES = listOf(
-    "https://piped.video", "https://pipedapi.kavin.rocks", "https://api.piped.yt"
+    "https://api.piped.private.coffee", "https://pipedapi.reallyaweso.me",
+    "https://pipedapi.kavin.rocks", "https://piped.video"
 )
 private val INVIDIOUS_INSTANCES = listOf(
     "https://inv.nadeko.net", "https://invidious.privacyredirect.com"
@@ -388,7 +389,12 @@ private fun parsePipedVideos(root: JSONObject): Pair<List<VideoOption>, List<Vid
             val url = o.optString("url").takeIf { it.isNotBlank() } ?: continue
             val mime = o.optString("mimeType")
             val fmt = o.optString("format").lowercase().ifBlank { mime.substringAfter('/', "") }
-            val height = o.optInt("height").takeIf { it > 0 } ?: continue
+            // Some instances backfill height=0 and only carry it in the quality label.
+            val height = o.optInt("width").takeIf { it > 0 }?.let { w ->
+                o.optInt("height").takeIf { it > 0 } ?: (w * 9 / 16)
+            } ?: o.optInt("height").takeIf { it > 0 }
+                ?: o.optString("quality").filter { it.isDigit() }.toIntOrNull()
+                ?: continue
             val quality = o.optString("quality").ifBlank { "${height}p" }
             out.add(
                 VideoOption(
