@@ -62,9 +62,18 @@ data class NamedPlaylist(
     fun syncedEntries(fresh: List<PlaylistEntry>): List<PlaylistEntry> {
         val byUrl = fresh.associateBy { it.videoUrl }
         val oldUrls = entries.map { it.videoUrl }.toSet()
-        val kept = entries.mapNotNull { e -> byUrl[e.videoUrl] }
+        // Network entries (added manually from search) are not files in this folder,
+        // so a folder rescan must never drop them. Only local file entries follow
+        // the folder: kept in place while still present, dropped when deleted.
+        val localKept = entries.mapNotNull { e ->
+            if (e.videoUrl.startsWith("http://") || e.videoUrl.startsWith("https://")) null
+            else byUrl[e.videoUrl]
+        }
+        val remoteKept = entries.filter {
+            it.videoUrl.startsWith("http://") || it.videoUrl.startsWith("https://")
+        }
         val added = fresh.filter { it.videoUrl !in oldUrls }
-        return kept + added.sortedBy { it.title.lowercase() }
+        return localKept + remoteKept + added.sortedBy { it.title.lowercase() }
     }
 }
 
