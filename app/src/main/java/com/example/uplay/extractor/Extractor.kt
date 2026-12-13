@@ -80,6 +80,22 @@ object Extractor {
         }
     }
 
+    fun resolveVideo(videoUrl: String): VideoItem {
+        val info = StreamInfo.getInfo(service, videoUrl)
+        val thumb = info.thumbnails.maxByOrNull { it.height }?.url ?: info.thumbnails.lastOrNull()?.url
+        return VideoItem(
+            name = info.name ?: "(untitled)",
+            url = info.url,
+            thumbnailUrl = thumb,
+            uploaderName = info.uploaderName ?: "",
+            uploaderUrl = info.uploaderUrl ?: "",
+            uploaderAvatarUrl = null,
+            durationSeconds = info.duration,
+            viewCount = info.viewCount,
+            textualUploadDate = info.textualUploadDate?.toString()
+        )
+    }
+
     fun getChannel(channelUrl: String): ChannelBundle {
         val info = ChannelInfo.getInfo(service, channelUrl)
 
