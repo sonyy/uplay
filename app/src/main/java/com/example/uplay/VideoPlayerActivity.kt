@@ -163,9 +163,15 @@ class VideoPlayerActivity : AppCompatActivity() {
             toggleOrientation()
         }
         binding.btnQuality.setOnClickListener { showQualityPicker() }
-        binding.btnAudio.setOnClickListener { showAudioPicker() }
-        // Quality stays reachable in fullscreen even while the controller auto-hides
-        // during buffering/playback; it only appears once a stream offers choices.
+        // Quality hides/shows with the controller: in fullscreen it auto-hides like
+        // play/pause/seek instead of floating over the video.
+        binding.playerView.setControllerVisibilityListener(object : androidx.media3.ui.PlayerView.ControllerVisibilityListener {
+            override fun onVisibilityChanged(visibility: Int) {
+                binding.btnQuality.visibility =
+                    if (visibility == android.view.View.VISIBLE && qualityOptions.isNotEmpty())
+                        android.view.View.VISIBLE else android.view.View.GONE
+            }
+        })
 
         audioManager = getSystemService(AudioManager::class.java)
         val focusGranted = requestAudioFocus()
@@ -392,9 +398,6 @@ class VideoPlayerActivity : AppCompatActivity() {
             } else {
                 null
             }
-            binding.btnAudio.visibility =
-                if (picked.isVideoOnly && audioOptions.size > 1) android.view.View.VISIBLE else android.view.View.GONE
-            binding.btnAudio.text = pickedAudio()?.label?.take(18) ?: "Audio"
             exo.setMediaSource(buildSource(factory, currentVideoUrl!!, currentAudioUrl))
             exo.prepare()
             // Nothing may clear this between prepare and READY: an unlucky focus/order race
@@ -434,15 +437,15 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun applySavedSubtitleChoice(exo: ExoPlayer) {
         if (subtitleOptions.isEmpty()) return
-        val chosen = subtitleOptions.getOrNull(selectedSubtitleIndex)
+        // No saved choice (-1) means "user never picked": leave the text tracks enabled
+        // so the built-in dialog can pick one. Disabling here is what made subtitles
+        // look broken (dialog opened, nothing could ever be selected/shown).
+        if (selectedSubtitleIndex < 0) return
+        val chosen = subtitleOptions.getOrNull(selectedSubtitleIndex) ?: return
         val params = exo.trackSelectionParameters.buildUpon()
-        if (chosen == null) {
-            params.setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true)
-        } else {
-            params.setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false)
-            val lang = chosen.languageCode
-            if (!lang.isNullOrBlank()) params.setPreferredTextLanguages(lang) else params.setPreferredTextLanguages()
-        }
+        params.setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false)
+        val lang = chosen.languageCode
+        if (!lang.isNullOrBlank()) params.setPreferredTextLanguages(lang)
         exo.trackSelectionParameters = params.build()
     }
 
@@ -458,12 +461,20 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     // ponytail: one merged, deduped ladder (progressive wins ties at the same height);
     // quality is a saved target height, so the same choice applies to the next video too.
+    // One entry per resolution: the choice offered to the user is quality, not container.
+    // MP4 wins ties (hardware decode everywhere); WebM/VP9 stays as the fallback.
     private fun buildQualityOptions(bundle: com.example.uplay.extractor.StreamBundle): List<VideoOption> {
         val all = (bundle.progressiveVideos.filter { !it.url.isNullOrBlank() } +
             bundle.videoOnly.filter { !it.url.isNullOrBlank() })
+        fun rank(o: VideoOption): Int = when {
+            !o.isVideoOnly && o.formatSuffix.equals("mp4", true) -> 0
+            !o.isVideoOnly -> 1
+            o.formatSuffix.equals("mp4", true) -> 2
+            else -> 3
+        }
         return all.sortedWith(
-            compareByDescending<VideoOption> { it.height }.thenBy { if (it.isVideoOnly) 1 else 0 }
-        ).distinctBy { Triple(it.height, it.formatSuffix, it.isVideoOnly) }
+            compareByDescending<VideoOption> { it.height }.thenBy { rank(it) }
+        ).distinctBy { it.height }
     }
 
     private fun pickedQuality(): VideoOption? {
@@ -478,70 +489,69 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun showQualityPicker() {
         val exo = player ?: return
         if (qualityOptions.isEmpty()) return
-        val labels = qualityOptions.map { "${it.quality} ${it.formatSuffix}".trim() }.toMutableList()
-        labels.add(0, "Otomatis (tertinggi)")
+        val videoLabels = qualityOptions.map { it.quality.ifBlank { "${it.height}p" } }.toMutableList()
+        videoLabels.add(0, "Otomatis (tertinggi)")
         val target = selectedQualityHeight
-        val checked = if (target < 0) 0 else {
+        val checkedVideo = if (target < 0) 0 else {
             val idx = qualityOptions.indexOfFirst { it.height == target }
             if (idx >= 0) idx + 1 else 0
         }
+        val audioLabels = audioOptions.map { audioLanguageLabel(it) }.toMutableList()
+        val checkedAudio = audioOptions.indexOfFirst { it.url == currentAudioUrl }.coerceAtLeast(0)
+
+        fun applyAndDismiss() {
+            val picked = pickedQuality() ?: return
+            val factory = ProgressiveMediaSource.Factory(dataSourceFactory)
+                .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(3))
+            pendingSeekMs = exo.currentPosition
+            seekApplied = false
+            val wasPlaying = exo.playWhenReady
+            currentVideoUrl = picked.url
+            currentAudioUrl = if (picked.isVideoOnly) pickedAudio()?.url ?: currentAudioUrl else null
+            exo.setMediaSource(buildSource(factory, picked.url!!, currentAudioUrl))
+            exo.prepare()
+            exo.playWhenReady = wasPlaying
+            applySavedSubtitleChoice(exo)
+            binding.btnQuality.text = qualityLabel(picked)
+        }
+
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("Kualitas video")
-            .setSingleChoiceItems(labels.toTypedArray(), checked) { dialog, which ->
+            .setSingleChoiceItems(videoLabels.toTypedArray(), checkedVideo) { dialog, which ->
                 selectedQualityHeight = if (which == 0) -1 else qualityOptions[which - 1].height
                 statePrefs.edit().putInt("qualityHeight", selectedQualityHeight).apply()
-                val picked = pickedQuality() ?: return@setSingleChoiceItems
-                val factory = ProgressiveMediaSource.Factory(dataSourceFactory)
-                    .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(3))
-                pendingSeekMs = exo.currentPosition
-                seekApplied = false
-                val wasPlaying = exo.playWhenReady
-                currentVideoUrl = picked.url
-                currentAudioUrl = if (picked.isVideoOnly) currentAudioUrl else null
-                exo.setMediaSource(buildSource(factory, picked.url!!, currentAudioUrl))
-                exo.prepare()
-                exo.playWhenReady = wasPlaying
-                applySavedSubtitleChoice(exo)
-                binding.btnQuality.text = qualityLabel(picked)
-                dialog.dismiss()
+                if (audioOptions.size > 1) {
+                    // continue to the language step instead of closing
+                    dialog.dismiss()
+                    showAudioLanguagePicker(exo, checkedAudio) { applyAndDismiss() }
+                } else {
+                    applyAndDismiss()
+                    dialog.dismiss()
+                }
             }
             .setNegativeButton("Batal", null)
             .show()
     }
 
-    private fun pickedAudio(): AudioOption? =
-        audioOptions.firstOrNull { it.url == selectedAudioUrl }
-
-    private fun showAudioPicker() {
-        val exo = player ?: return
-        val videoUrl = currentVideoUrl ?: return
-        val labels = audioOptions.map { it.label }.toTypedArray()
-        val checked = audioOptions.indexOfFirst { it.url == currentAudioUrl }.coerceAtLeast(0)
+    private fun showAudioLanguagePicker(
+        exo: ExoPlayer,
+        checked: Int,
+        onChosen: () -> Unit
+    ) {
+        val labels = audioOptions.map { audioLanguageLabel(it) }.toTypedArray()
         androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("Audio")
+            .setTitle("Bahasa audio")
             .setSingleChoiceItems(labels, checked) { dialog, which ->
                 val chosen = audioOptions.getOrNull(which) ?: return@setSingleChoiceItems
                 selectedAudioUrl = chosen.url
                 statePrefs.edit().putString("audioUrl", chosen.url).apply()
-                val factory = ProgressiveMediaSource.Factory(dataSourceFactory)
-                    .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(3))
-                pendingSeekMs = exo.currentPosition
-                seekApplied = false
-                val wasPlaying = exo.playWhenReady
-                currentAudioUrl = chosen.url
-                exo.setMediaSource(buildSource(factory, videoUrl, currentAudioUrl))
-                exo.prepare()
-                exo.playWhenReady = wasPlaying
-                applySavedSubtitleChoice(exo)
-                binding.btnAudio.text = chosen.label.take(18)
                 dialog.dismiss()
+                onChosen()
             }
             .setNegativeButton("Batal", null)
             .show()
     }
 
-    // Every failed video start leaves a trace on the VPS crash server so the
-    // reason (bot-check, blur-only streams, network gate, ...) can be inspected.
     private fun reportVideoFailure(reason: String) {
         val sb = StringBuilder()
         sb.appendLine("Uplay crash report")
@@ -554,6 +564,19 @@ class VideoPlayerActivity : AppCompatActivity() {
         sb.appendLine("android: " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + ")")
         sb.appendLine("stack  : " + Thread.currentThread().stackTrace.take(14).joinToString("\n"))
         CrashReporter.send(sb.toString())
+    }
+
+    private fun pickedAudio(): AudioOption? =
+        audioOptions.firstOrNull { it.url == selectedAudioUrl }
+
+    // Language first: what the uploader actually offered (track name / locale),
+    // e.g. "English (Original)", not container or bitrate trivia.
+    private fun audioLanguageLabel(o: AudioOption): String {
+        val lang = o.trackName?.takeIf { it.isNotBlank() }
+            ?: o.locale?.let { runCatching { java.util.Locale.forLanguageTag(it).getDisplayLanguage(java.util.Locale.ENGLISH) }.getOrNull() }
+                ?.takeIf { it.isNotBlank() && !it.equals("und", true) }
+        val type = o.trackType?.takeIf { it.isNotBlank() }
+        return listOfNotNull(lang, type?.let { "($it)" }).joinToString(" ").ifBlank { o.label }
     }
 
     private fun fail(reason: String = "Stream video tidak tersedia") {

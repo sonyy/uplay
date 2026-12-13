@@ -51,7 +51,7 @@ class MainActivity : AppCompatActivity() {
 
     // First dropdown row is the clear-history action. It is matched by position (row 0),
     // never by text, so it can never be pasted into the query field.
-    private val clearHistoryLabel = "\uD83D\uDDD1"
+    private val clearHistoryLabel = "Clear"
     private var historyDropdownActive = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -413,7 +413,14 @@ class MainActivity : AppCompatActivity() {
         if (history.isEmpty()) return
         historyDropdownActive = true
         val rows = listOf(clearHistoryLabel) + history
-        val adapterSug = ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, rows)
+        val adapterSug = object : ArrayAdapter<String>(this, android.R.layout.simple_dropdown_item_1line, rows) {
+            override fun getView(position: Int, convertView: android.view.View?, parent: android.view.ViewGroup): android.view.View {
+                if (position == 0) {
+                    return layoutInflater.inflate(R.layout.item_clear_history, parent, false)
+                }
+                return super.getView(position, convertView, parent)
+            }
+        }
         binding.etQuery.setAdapter(adapterSug)
         // adjustResize relayouts the window when the IME opens, which can dismiss the popup.
         // Show now and again shortly after so history appears as soon as the keyboard is up.
