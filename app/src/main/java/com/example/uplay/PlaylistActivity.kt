@@ -422,11 +422,9 @@ class PlaylistActivity : AppCompatActivity() {
                     promptCreateAndAdd(entry)
                 } else {
                     val target = targets.getOrNull(which) ?: return@setItems
-                    lifecycleScope.launch {
-                        val enriched = withContext(Dispatchers.IO) { enrichedWithAudioPointer(entry) }
-                        PlaylistStore.addToPlaylist(this@PlaylistActivity, target.id, enriched)
-                        Toast.makeText(this@PlaylistActivity, "Ditambah ke ${target.name}", Toast.LENGTH_SHORT).show()
-                    }
+                    val enriched = enrichedWithAudioPointer(this@PlaylistActivity, entry)
+                    PlaylistStore.addToPlaylist(this@PlaylistActivity, target.id, enriched)
+                    Toast.makeText(this@PlaylistActivity, "Ditambah ke ${target.name}", Toast.LENGTH_SHORT).show()
                 }
             }
             .setNegativeButton("Batal", null)
@@ -446,10 +444,8 @@ class PlaylistActivity : AppCompatActivity() {
                     return@setPositiveButton
                 }
                 val created = PlaylistStore.createPlaylist(this, name)
-                lifecycleScope.launch {
-                    val enriched = withContext(Dispatchers.IO) { enrichedWithAudioPointer(entry) }
-                    PlaylistStore.addToPlaylist(this@PlaylistActivity, created.id, enriched)
-                }
+                val enriched = enrichedWithAudioPointer(this, entry)
+                PlaylistStore.addToPlaylist(this, created.id, enriched)
                 Toast.makeText(this, "Ditambah ke ${created.name}", Toast.LENGTH_SHORT).show()
                 selectedPlaylistId = created.id
                 render()

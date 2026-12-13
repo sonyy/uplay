@@ -56,21 +56,24 @@ data class PlaylistEntry(
  * Entries that are already local files, audio-only pointers, or have no audio
  * track anywhere are returned unchanged (video pointer stays).
  */
-suspend fun enrichedWithAudioPointer(entry: PlaylistEntry): PlaylistEntry {
+fun enrichedWithAudioPointer(context: android.content.Context, entry: PlaylistEntry): PlaylistEntry {
     if (entry.videoUrl.isBlank() || entry.videoUrl.startsWith("content://") ||
-        !entry.localPath.isNullOrBlank() || !entry.localUri.isNullOrBlank()
+        !entry.localPath.isNullOrBlank() || !entry.localUri.isNullOrBlank() ||
+        !entry.streamUrl.isNullOrBlank()
     ) return entry
-    val bundle = runCatching { com.example.uplay.extractor.Extractor.getStream(entry.videoUrl) }
-        .getOrNull() ?: return entry
-    val audio = com.example.uplay.extractor.preferOriginalLanguage(bundle.audios)
-        ?: bundle.audios.maxByOrNull { it.bitrate }
+    // Reuse the audio pointer already resolved somewhere in the store (main or any
+    // custom playlist) instead of resolving again: adding must be instant, and the
+    // pointer is the same audio the app already knows for this video.
+    val known = PlaylistStore.playlists(context)
+        .asSequence()
+        .flatMap { it.entries.asSequence() }
+        .firstOrNull { it.videoUrl == entry.videoUrl && !it.streamUrl.isNullOrBlank() }
         ?: return entry
-    val url = audio.url ?: return entry
     return entry.copy(
-        streamUrl = url,
-        locale = audio.locale,
-        trackType = audio.trackType,
-        formatSuffix = audio.formatSuffix.ifBlank { entry.formatSuffix }
+        streamUrl = known.streamUrl,
+        locale = known.locale ?: entry.locale,
+        trackType = known.trackType ?: entry.trackType,
+        formatSuffix = known.formatSuffix ?: entry.formatSuffix
     )
 }
 
@@ -605,7 +608,12 @@ object PlaylistStore {
         if (playlistId == MAIN_ID) {
             val list = main.entries.toMutableList()
             val existingIdx = list.indexOfFirst { it.videoUrl == entry.videoUrl }
-            val idx = if (existingIdx >= 0) existingIdx else {
+            val idx = if (existingIdx >= 0) {
+                // Same merge as custom playlists: a re-add must refresh the audio
+                // pointer instead of silently keeping the old (video) entry.
+                list[existingIdx] = mergeEntry(list[existingIdx], entry)
+                existingIdx
+            } else {
                 list.add(entry)
                 list.lastIndex
             }
