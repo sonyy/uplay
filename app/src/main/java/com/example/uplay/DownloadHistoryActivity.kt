@@ -65,7 +65,11 @@ class DownloadHistoryActivity : AppCompatActivity() {
         renderItems(HistoryStore.getDownloads(this))
     }
 
-    private fun renderItems(items: List<com.example.uplay.download.DownloadTask>) {
+    private fun renderItems(allItems: List<com.example.uplay.download.DownloadTask>) {
+        // This screen is the Convert list now: only MP3 conversions, newest first.
+        val items = allItems
+            .filter { it.kind == com.example.uplay.download.DownloadKind.AUDIO_MP3 }
+            .sortedByDescending { it.createdAt }
         if (items.isEmpty()) {
             binding.emptyState.visibility = View.VISIBLE
             binding.recycler.visibility = View.GONE
@@ -96,19 +100,19 @@ class DownloadHistoryActivity : AppCompatActivity() {
         }
         HistoryStore.removeDownload(this, id)
         loadHistory()
-        Toast.makeText(this, "Dihapus dari riwayat", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Dihapus dari daftar convert", Toast.LENGTH_SHORT).show()
     }
 
     private fun clearCompleted() {
         val all = HistoryStore.getDownloads(this)
         val finished = all.filter { it.state == DownloadState.COMPLETED || it.state == DownloadState.CANCELED }
         if (finished.isEmpty()) {
-            Toast.makeText(this, "Tidak ada unduhan selesai", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Tidak ada convert selesai", Toast.LENGTH_SHORT).show()
             return
         }
         AlertDialog.Builder(this)
-            .setTitle("Hapus unduhan selesai?")
-            .setMessage("File yang sudah diunduh akan dihapus dari penyimpanan.")
+            .setTitle("Hapus convert selesai?")
+            .setMessage("File MP3 hasil convert akan dihapus dari penyimpanan.")
             .setPositiveButton("Hapus") { _, _ ->
                 finished.forEach { task ->
                     if (task.outputPath.isNotBlank()) StoredFile.delete(this, task.outputPath)
@@ -117,7 +121,7 @@ class DownloadHistoryActivity : AppCompatActivity() {
                 HistoryStore.clearDownloads(this)
                 keep.forEach { HistoryStore.upsertDownload(this, it) }
                 loadHistory()
-                Toast.makeText(this, "Unduhan selesai dibersihkan", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Convert selesai dibersihkan", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Batal", null)
             .show()
@@ -230,13 +234,9 @@ class HistoryAdapter(
             }
             holder.tvTitle.text = task.title
             holder.tvTitle.setTextColor(ContextCompat.getColor(holder.itemView.context, android.R.color.white))
-            val kindStr2 = when (task.kind) {
-                com.example.uplay.download.DownloadKind.VIDEO -> "Video"
-                com.example.uplay.download.DownloadKind.AUDIO_MP3 -> "MP3"
-                com.example.uplay.download.DownloadKind.AUDIO_ORIGINAL -> "Audio"
-            }
+            val from2 = task.sourceFormatSuffix.ifBlank { "audio" }.uppercase()
             val uploader2 = if (task.uploader.isNotBlank()) " \u2022 ${task.uploader}" else ""
-            holder.tvMeta.text = "$kindStr2$uploader2"
+            holder.tvMeta.text = "$from2 \u2192 MP3$uploader2"
             holder.tvMeta.setTextColor(0xFF8A93A3.toInt())
             holder.tvProgress.text = progressText2
             holder.tvProgress.setTextColor(stateColor2.toInt())
@@ -273,13 +273,9 @@ class HistoryAdapter(
         holder.tvTitle.text = task.title
         holder.tvTitle.setTextColor(ContextCompat.getColor(holder.itemView.context, android.R.color.white))
         
-        val kindStr = when (task.kind) {
-            com.example.uplay.download.DownloadKind.VIDEO -> "Video"
-            com.example.uplay.download.DownloadKind.AUDIO_MP3 -> "MP3"
-            com.example.uplay.download.DownloadKind.AUDIO_ORIGINAL -> "Audio"
-        }
-        val uploader = if (task.uploader.isNotBlank()) " • ${task.uploader}" else ""
-        holder.tvMeta.text = "$kindStr$uploader"
+        val fromFmt = task.sourceFormatSuffix.ifBlank { "audio" }.uppercase()
+        val uploader = if (task.uploader.isNotBlank()) " \u2022 ${task.uploader}" else ""
+        holder.tvMeta.text = "$fromFmt \u2192 MP3$uploader"
         holder.tvMeta.setTextColor(0xFF8A93A3.toInt())
         
         val pct = if (task.totalBytes > 0) {

@@ -29,6 +29,8 @@ data class DownloadTask(
     val companionAudioCodec: String? = null,
     val companionAudioFormatSuffix: String? = null,
     val companionAudioMimeType: String? = null,
+    /** Original container the MP3 was converted from (e.g. webm/m4a); empty for plain downloads. */
+    val sourceFormatSuffix: String = "",
     var state: DownloadState = DownloadState.QUEUED,
     var bytesDownloaded: Long = 0L,
     var totalBytes: Long = -1L,
@@ -60,6 +62,7 @@ data class DownloadTask(
         put("companionAudioCodec", companionAudioCodec)
         put("companionAudioFormatSuffix", companionAudioFormatSuffix)
         put("companionAudioMimeType", companionAudioMimeType)
+        put("sourceFormatSuffix", sourceFormatSuffix)
         put("state", state.name)
         put("bytesDownloaded", bytesDownloaded)
         put("totalBytes", totalBytes)
@@ -86,6 +89,7 @@ data class DownloadTask(
             quality = o.optString("quality").takeIf { it.isNotBlank() && it != "null" },
             height = o.optInt("height", 0),
             isVideoOnly = o.optBoolean("isVideoOnly", false),
+            sourceFormatSuffix = o.optString("sourceFormatSuffix"),
             audioLocale = o.optString("audioLocale").takeIf { it.isNotBlank() && it != "null" },
             audioTrackType = o.optString("audioTrackType").takeIf { it.isNotBlank() && it != "null" },
             companionAudioUrl = o.optString("companionAudioUrl"),

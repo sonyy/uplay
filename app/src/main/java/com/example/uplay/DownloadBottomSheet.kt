@@ -209,6 +209,7 @@ class DownloadBottomSheet : BottomSheetDialogFragment() {
             codec = opt.codec,
             audioLocale = opt.locale,
             audioTrackType = opt.trackType,
+            sourceFormatSuffix = if (asMp3) ext else "",
             message = "Antri..."
         )
         DownloadService.start(requireContext(), task)
