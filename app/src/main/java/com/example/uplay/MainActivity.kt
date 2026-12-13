@@ -74,11 +74,10 @@ class MainActivity : AppCompatActivity() {
                 val visibleItemCount = layoutManager.childCount
                 val totalItemCount = layoutManager.itemCount
                 val firstVisibleItemPosition = layoutManager.findFirstVisibleItemPosition()
-                if (firstVisibleItemPosition >= 0 && visibleItemCount > 0) {
+                if (firstVisibleItemPosition >= 0 && visibleItemCount > 0 && nextPage != null && !loading) {
                     val lastVisibleItemPosition = firstVisibleItemPosition + visibleItemCount - 1
-                    val isAtBottom = lastVisibleItemPosition >= totalItemCount - 1
-                    val hasMore = nextPage != null
-                    binding.btnLoadMore.visibility = if (isAtBottom && hasMore) View.VISIBLE else View.GONE
+                    // Infinite scroll: prefetch the next page shortly before the list ends.
+                    if (lastVisibleItemPosition >= totalItemCount - 3) loadMore()
                 }
             }
         })
@@ -105,7 +104,7 @@ class MainActivity : AppCompatActivity() {
             if (actionId == EditorInfo.IME_ACTION_SEARCH) { submitSearch(); true } else false
         }
 
-        binding.btnLoadMore.setOnClickListener { loadMore() }
+        binding.btnLoadMore.visibility = View.GONE
         binding.swipeRefresh.setOnRefreshListener {
             if (currentQuery.isNotBlank()) doSearch() else binding.swipeRefresh.isRefreshing = false
         }
@@ -300,7 +299,7 @@ class MainActivity : AppCompatActivity() {
                 items.addAll(result.items)
                 nextPage = result.nextPage
                 adapter.notifyItemRangeInserted(start, result.items.size)
-                binding.btnLoadMore.visibility = if (nextPage != null) View.GONE else View.GONE
+                binding.btnLoadMore.visibility = View.GONE
                 binding.emptyState.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
                 result.correctedSearch?.let {
                     Toast.makeText(this@MainActivity, "Saran: $it", Toast.LENGTH_SHORT).show()

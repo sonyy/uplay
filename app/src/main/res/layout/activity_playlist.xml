@@ -37,7 +37,7 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Playlist baru"
             android:src="@android:drawable/ic_input_add"
-            app:tint="#FFFFFF" />
+            app:tint="#E3E3E3" />
 
         <ImageButton
             android:id="@+id/btnImportPlaylist"
@@ -46,7 +46,7 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Import playlist dari folder"
             android:src="@android:drawable/ic_menu_upload"
-            app:tint="#FFFFFF" />
+            app:tint="#E3E3E3" />
 
         <ImageButton
             android:id="@+id/btnRenamePlaylist"
@@ -55,7 +55,7 @@
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Rename playlist"
             android:src="@android:drawable/ic_menu_edit"
-            app:tint="#FFFFFF" />
+            app:tint="#E3E3E3" />
 
         <ImageButton
             android:id="@+id/btnDeletePlaylist"
@@ -84,6 +84,7 @@
 
         <Button
             android:id="@+id/btnPlayAll"
+            style="@style/Widget.Uplay.Button"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Putar"
@@ -91,13 +92,12 @@
 
         <Button
             android:id="@+id/btnClearAll"
+            style="@style/Widget.Uplay.Button"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:text="Hapus semua"
-            android:textSize="12sp"
-            android:backgroundTint="#FFFFFF"
-            android:textColor="#FFFFFF" />
+            android:textSize="12sp" />
     </LinearLayout>
 
     <androidx.recyclerview.widget.RecyclerView

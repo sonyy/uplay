@@ -5,7 +5,7 @@
     android:layout_height="wrap_content"
     android:orientation="horizontal"
     android:padding="8dp"
-    android:background="@drawable/bg_card"
+    android:background="@android:color/transparent"
     android:layout_marginBottom="8dp">
 
     <FrameLayout
@@ -28,7 +28,7 @@
             android:layout_margin="4dp"
             android:paddingHorizontal="4dp"
             android:paddingVertical="2dp"
-            android:textColor="#FFFFFF"
+            android:textColor="#E3E3E3"
             android:textSize="10sp"
             android:background="#AA000000"
             android:text="0:00" />
@@ -44,7 +44,7 @@
             android:contentDescription="Tambah ke playlist"
             android:scaleType="fitCenter"
             android:padding="8dp"
-            app:tint="#FFFFFF" />
+            app:tint="#E3E3E3" />
 
         <ImageButton
             android:id="@+id/btnVideo"
@@ -57,7 +57,7 @@
             android:contentDescription="Putar video"
             android:scaleType="fitCenter"
             android:padding="8dp"
-            app:tint="#FFFFFF" />
+            app:tint="#E3E3E3" />
 
         <ImageButton
             android:id="@+id/btnPlay"
@@ -70,7 +70,7 @@
             android:contentDescription="Putar audio"
             android:scaleType="fitCenter"
             android:padding="8dp"
-            app:tint="#FFFFFF" />
+            app:tint="#E3E3E3" />
     </FrameLayout>
 
     <LinearLayout
@@ -84,7 +84,7 @@
             android:id="@+id/title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="#FFFFFF"
+            android:textColor="#E3E3E3"
             android:textSize="14sp"
             android:textStyle="bold"
             android:maxLines="2"

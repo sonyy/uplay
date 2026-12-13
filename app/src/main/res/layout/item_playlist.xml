@@ -25,7 +25,7 @@
         android:src="@android:drawable/ic_media_play"
         android:contentDescription="Sedang diputar"
         android:visibility="gone"
-        app:tint="#FFFFFF" />
+        app:tint="#E3E3E3" />
 
     <LinearLayout
         android:layout_width="0dp"
@@ -38,7 +38,7 @@
             android:id="@+id/tvTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="#FFFFFF"
+            android:textColor="#E3E3E3"
             android:textSize="13sp"
             android:textStyle="bold"
             android:maxLines="1"
@@ -63,7 +63,7 @@
             android:layout_height="4dp"
             android:layout_marginTop="4dp"
             android:max="100"
-            android:progressTint="#FFFFFF"
+            android:progressTint="#E3E3E3"
             android:visibility="gone" />
     </LinearLayout>
 
@@ -76,7 +76,7 @@
         android:contentDescription="Putar"
         android:scaleType="fitCenter"
         android:padding="7dp"
-        app:tint="#FFFFFF" />
+        app:tint="#E3E3E3" />
 
     <ImageButton
         android:id="@+id/btnVideo"
@@ -88,7 +88,7 @@
         android:contentDescription="Putar video"
         android:scaleType="fitCenter"
         android:padding="7dp"
-        app:tint="#FFFFFF" />
+        app:tint="#E3E3E3" />
 
     <ImageButton
         android:id="@+id/btnDownload"
@@ -100,7 +100,7 @@
         android:contentDescription="Download"
         android:scaleType="fitCenter"
         android:padding="7dp"
-        app:tint="#FFFFFF" />
+        app:tint="#E3E3E3" />
 
     <ImageButton
         android:id="@+id/btnAddToPlaylist"
@@ -112,7 +112,7 @@
         android:contentDescription="Tambah ke playlist lain"
         android:scaleType="fitCenter"
         android:padding="7dp"
-        app:tint="#FFFFFF" />
+        app:tint="#E3E3E3" />
 
     <ImageButton
         android:id="@+id/btnRemove"
