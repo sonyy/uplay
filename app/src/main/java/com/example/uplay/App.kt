@@ -22,9 +22,10 @@ class App : Application() {
     }
 
     private fun clearInitialHistoryOnce() {
+        // Search history is user data, not a migration artifact: never wipe it here.
+        // Downloads kept the legacy one-time clear; search history survives updates.
         val prefs = getSharedPreferences(MISC_PREF, Context.MODE_PRIVATE)
         if (prefs.getBoolean(KEY_INITIAL_HISTORY_CLEARED, false)) return
-        HistoryStore.clearSearch(this)
         HistoryStore.clearDownloads(this)
         prefs.edit().putBoolean(KEY_INITIAL_HISTORY_CLEARED, true).apply()
     }
