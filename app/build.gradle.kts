@@ -74,6 +74,7 @@ dependencies {
     // ExoPlayer (Media3) for audio streaming (supports progressive download + playback)
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.4.1")
+    implementation("androidx.media3:media3-ui:1.4.1")
 
     // Direct YouTube extraction (no API key, no paid service)
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
