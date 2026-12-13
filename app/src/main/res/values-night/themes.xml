@@ -19,6 +19,9 @@
         <item name="colorSecondary">#E3E3E3</item>
         <item name="colorOnSecondary">#000000</item>
         <item name="android:alertDialogTheme">@style/Theme.Uplay.Dialog</item>
+        <!-- AppCompat dialogs read the unqualified attr; the android: one above is
+             ignored by AlertController, which is why dialogs looked unthemed. -->
+        <item name="alertDialogTheme">@style/Theme.Uplay.Dialog</item>
         <item name="materialButtonStyle">@style/Widget.Uplay.Button</item>
     </style>
 
