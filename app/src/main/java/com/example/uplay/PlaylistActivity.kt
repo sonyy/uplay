@@ -113,6 +113,7 @@ class PlaylistActivity : AppCompatActivity() {
         AudioPrefetcher.prefetchAll(this)
 
         adapter = PlaylistAdapter(
+            binding.recycler,
             onPlayClick = { position -> onPlayPauseAt(position) },
             onRemoveClick = { position -> removeAt(position) },
             onAddToOtherClick = { position -> addItemToOtherPlaylist(position) },
@@ -446,11 +447,10 @@ class PlaylistActivity : AppCompatActivity() {
         val playlist = currentPlaylist()
         val entry = playlist.entries.getOrNull(position) ?: return
         val st = PlaybackStateHolder.state.value
-        when {
-            st.videoUrl == entry.videoUrl && st.isPlaying -> AudioStreamPlayerFacade.pause(this)
-            st.videoUrl == entry.videoUrl && st.isLoading -> AudioStreamPlayerFacade.pause(this)
-            st.videoUrl == entry.videoUrl && st.isPaused -> AudioStreamPlayerFacade.toggleCurrent(this)
-            else -> AudioStreamPlayerFacade.playFromPlaylist(this, playlist.id, position)
+        if (st.videoUrl == entry.videoUrl) {
+            AudioStreamPlayerFacade.toggleCurrent(this)
+        } else {
+            AudioStreamPlayerFacade.playFromPlaylist(this, playlist.id, position)
         }
         adapter.refreshPlaybackState()
     }
@@ -482,6 +482,7 @@ class PlaylistActivity : AppCompatActivity() {
 }
 
 class PlaylistAdapter(
+    private val recyclerView: RecyclerView,
     private val onPlayClick: (Int) -> Unit,
     private val onRemoveClick: (Int) -> Unit,
     private val onAddToOtherClick: (Int) -> Unit,
@@ -512,13 +513,29 @@ class PlaylistAdapter(
     private var lastActivePositions: Set<Int> = emptySet()
 
     fun setProgress(map: Map<String, AudioPrefetcher.PrefetchProgress>) {
-        val changed = HashSet<Int>()
-        for ((url, _) in map) {
-            items.forEachIndexed { i, e -> if (e.videoUrl == url) changed.add(i) }
-        }
-        if (changed.isEmpty()) return
+        val old = progress
+        if (old == map) return
         progress = map
-        changed.forEach { if (it in items.indices) notifyItemChanged(it) }
+        // Update bar yang sedang terlihat saja, tanpa notifyItemChanged: notify penuh
+        // memicu animasi change RecyclerView tiap chunk -> list berkedip.
+        for (i in progressDirtyIndices(old, map, items)) {
+            val holder = recyclerView.findViewHolderForAdapterPosition(i) as? VH ?: continue
+            bindProgress(holder, map[items[i].videoUrl])
+        }
+    }
+
+    private fun bindProgress(holder: VH, itemProgress: AudioPrefetcher.PrefetchProgress?) {
+        if (itemProgress == null) {
+            holder.progressBar.visibility = View.GONE
+            return
+        }
+        holder.progressBar.visibility = View.VISIBLE
+        if (itemProgress.total > 0) {
+            holder.progressBar.isIndeterminate = false
+            holder.progressBar.progress = ((itemProgress.downloaded * 100) / itemProgress.total).toInt().coerceIn(0, 100)
+        } else {
+            holder.progressBar.isIndeterminate = true
+        }
     }
 
     fun refreshPlaybackState() {
@@ -580,18 +597,7 @@ class PlaylistAdapter(
         )
         holder.ivPlayingEq.visibility = if (activelyPlaying) View.VISIBLE else View.GONE
 
-        val itemProgress = progress[entry.videoUrl]
-        if (itemProgress != null) {
-            holder.progressBar.visibility = View.VISIBLE
-            if (itemProgress.total > 0) {
-                holder.progressBar.isIndeterminate = false
-                holder.progressBar.progress = ((itemProgress.downloaded * 100) / itemProgress.total).toInt().coerceIn(0, 100)
-            } else {
-                holder.progressBar.isIndeterminate = true
-            }
-        } else {
-            holder.progressBar.visibility = View.GONE
-        }
+        bindProgress(holder, progress[entry.videoUrl])
 
         holder.btnPlayPause.setImageResource(
             if (activelyPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play

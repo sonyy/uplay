@@ -79,6 +79,7 @@ class ExoPlaybackService : Service() {
         const val ACTION_PLAY_URL = "com.example.uplay.playback.PLAY_URL"
         const val ACTION_PAUSE = "com.example.uplay.playback.PAUSE"
         const val ACTION_RESUME = "com.example.uplay.playback.RESUME"
+        const val ACTION_TOGGLE = "com.example.uplay.playback.TOGGLE"
         const val ACTION_NEXT = "com.example.uplay.playback.NEXT"
         const val ACTION_PREV = "com.example.uplay.playback.PREV"
         const val ACTION_STOP = "com.example.uplay.playback.STOP"
@@ -281,10 +282,21 @@ class ExoPlaybackService : Service() {
     private fun resumePlaybackInternal() {
         requestAudioFocus()
         paused = false
-        exoPlayer?.playWhenReady = true
+        val player = exoPlayer
+        if (player == null || player.mediaItemCount == 0 || player.playbackState == Player.STATE_ENDED) {
+            playIndex(PlaylistStore.queueIndex(applicationContext))
+            return
+        }
+        player.playWhenReady = true
         startTicker()
         publishState(isLoading = false, isPlaying = true)
         syncSession(PlaybackState.STATE_PLAYING)
+    }
+
+    private fun togglePlaybackInternal() {
+        val player = exoPlayer
+        val playing = player != null && (player.isPlaying || (player.playWhenReady && !paused))
+        if (playing) pausePlaybackInternal() else resumePlaybackInternal()
     }
 
     private fun playbackStateOrNull(): Int? = exoPlayer?.playbackState
@@ -452,6 +464,7 @@ class ExoPlaybackService : Service() {
             }
             ACTION_PAUSE -> pausePlaybackInternal()
             ACTION_RESUME -> resumePlaybackInternal()
+            ACTION_TOGGLE -> togglePlaybackInternal()
             ACTION_NEXT -> playNext()
             ACTION_PREV -> playPrev()
             ACTION_SEEK -> {

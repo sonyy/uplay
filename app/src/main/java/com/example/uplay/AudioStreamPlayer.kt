@@ -38,9 +38,8 @@ object AudioStreamPlayerFacade {
     }
 
     fun toggleCurrent(context: Context) {
-        val state = PlaybackStateHolder.state.value
         val intent = Intent(context, ExoPlaybackService::class.java).apply {
-            action = if (state.isPlaying) ExoPlaybackService.ACTION_PAUSE else ExoPlaybackService.ACTION_RESUME
+            action = ExoPlaybackService.ACTION_TOGGLE
         }
         context.startService(intent)
     }
