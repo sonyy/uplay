@@ -5,6 +5,13 @@
         <item name="android:windowBackground">#000000</item>
         <item name="colorSurface">#000000</item>
         <item name="colorSurfaceVariant">#000000</item>
+        <item name="colorSurfaceContainer">#000000</item>
+        <item name="colorSurfaceContainerLow">#000000</item>
+        <item name="colorSurfaceContainerLowest">#000000</item>
+        <item name="colorSurfaceContainerHigh">#000000</item>
+        <item name="colorSurfaceContainerHighest">#000000</item>
+        <item name="android:editTextColor">#E3E3E3</item>
+        <item name="editTextColor">#E3E3E3</item>
         <item name="colorOnSurface">#E3E3E3</item>
         <item name="colorOnSurfaceVariant">#B3B3B3</item>
         <item name="colorPrimary">#E3E3E3</item>
@@ -18,6 +25,11 @@
     <style name="Theme.Uplay.Dialog" parent="Theme.Material3.Dark.Dialog.Alert">
         <item name="android:windowBackground">@drawable/bg_card</item>
         <item name="colorSurface">#000000</item>
+        <item name="colorSurfaceContainer">#000000</item>
+        <item name="colorSurfaceContainerLow">#000000</item>
+        <item name="colorSurfaceContainerLowest">#000000</item>
+        <item name="colorSurfaceContainerHigh">#000000</item>
+        <item name="colorSurfaceContainerHighest">#000000</item>
         <item name="colorOnSurface">#E3E3E3</item>
         <item name="colorOnSurfaceVariant">#B3B3B3</item>
         <item name="colorPrimary">#E3E3E3</item>
