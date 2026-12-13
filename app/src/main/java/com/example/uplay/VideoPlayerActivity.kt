@@ -32,6 +32,7 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.example.uplay.databinding.ActivityVideoBinding
 import com.example.uplay.extractor.Extractor
 import com.example.uplay.extractor.SubtitleOption
+import com.example.uplay.extractor.VideoOption
 import com.example.uplay.extractor.pickCompanionAudio
 import com.example.uplay.extractor.preferOriginalLanguage
 import kotlinx.coroutines.Dispatchers
@@ -86,6 +87,8 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var selectedSubtitleIndex = -1
     private var currentVideoUrl: String? = null
     private var currentAudioUrl: String? = null
+    private var qualityOptions: List<VideoOption> = emptyList()
+    private var selectedQualityHeight = -1
 
     private val statePrefs by lazy { getSharedPreferences("video_state", MODE_PRIVATE) }
 
@@ -132,6 +135,12 @@ class VideoPlayerActivity : AppCompatActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         supportActionBar?.hide()
+        // Fullscreen immediately, in the orientation last chosen (default landscape).
+        requestedOrientation = if (statePrefs.getString("orientation", "landscape") == "portrait") {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
         VideoPlaybackRegistry.attach(this)
         binding.btnClose.setOnClickListener { exitVideo() }
         // Built-in PlayerView buttons: they hide/show with the rest of the controller,
@@ -139,6 +148,14 @@ class VideoPlayerActivity : AppCompatActivity() {
         binding.playerView.setFullscreenButtonClickListener {
             toggleOrientation()
         }
+        binding.btnQuality.setOnClickListener { showQualityPicker() }
+        binding.playerView.setControllerVisibilityListener(object : androidx.media3.ui.PlayerView.ControllerVisibilityListener {
+            override fun onVisibilityChanged(visibility: Int) {
+                binding.btnQuality.visibility =
+                    if (visibility == android.view.View.VISIBLE && qualityOptions.isNotEmpty())
+                        android.view.View.VISIBLE else android.view.View.GONE
+            }
+        })
 
         audioManager = getSystemService(AudioManager::class.java)
         val focusGranted = requestAudioFocus()
@@ -304,12 +321,11 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     private fun toggleOrientation() {
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         requestedOrientation =
-            if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            } else {
-                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            }
+            if (landscape) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        statePrefs.edit().putString("orientation", if (landscape) "portrait" else "landscape").apply()
     }
 
     private fun localReadable(raw: String): Boolean = runCatching {
@@ -334,25 +350,25 @@ class VideoPlayerActivity : AppCompatActivity() {
             subtitleOptions = bundle.subtitles
             selectedSubtitleIndex = statePrefs.getInt("subtitleIndex", -1)
                 .takeIf { it in subtitleOptions.indices } ?: -1
+            qualityOptions = buildQualityOptions(bundle)
+            selectedQualityHeight = statePrefs.getInt("qualityHeight", -1)
+            binding.btnQuality.text = qualityLabel(pickedQuality())
+            binding.btnQuality.visibility =
+                if (qualityOptions.size > 1) android.view.View.VISIBLE else android.view.View.GONE
+
             val factory = ProgressiveMediaSource.Factory(dataSourceFactory)
                 .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(3))
-            val progressive = bundle.progressiveVideos
-                .filter { !it.url.isNullOrBlank() }
-                .maxByOrNull { it.height }
-            if (progressive != null) {
-                currentVideoUrl = progressive.url
-                currentAudioUrl = null
-            } else {
-                val videoOnly = bundle.videoOnly
-                    .filter { !it.url.isNullOrBlank() }
-                    .maxByOrNull { it.height }
-                if (videoOnly == null) {
-                    fail()
-                    return@launch
-                }
-                currentVideoUrl = videoOnly.url
-                currentAudioUrl = (pickCompanionAudio(bundle.audios, videoOnly.formatSuffix)
+            val picked = pickedQuality()
+            if (picked == null) {
+                fail()
+                return@launch
+            }
+            currentVideoUrl = picked.url
+            currentAudioUrl = if (picked.isVideoOnly) {
+                (pickCompanionAudio(bundle.audios, picked.formatSuffix)
                     ?: preferOriginalLanguage(bundle.audios))?.url
+            } else {
+                null
             }
             exo.setMediaSource(buildSource(factory, currentVideoUrl!!, currentAudioUrl))
             exo.prepare()
@@ -409,6 +425,59 @@ class VideoPlayerActivity : AppCompatActivity() {
         val videoSource = factory.createMediaSource(mediaItemWithSubtitles(videoUrl))
         if (audioUrl.isNullOrBlank()) return videoSource
         return MergingMediaSource(videoSource, factory.createMediaSource(MediaItem.fromUri(audioUrl)))
+    }
+
+    // ponytail: one merged, deduped ladder (progressive wins ties at the same height);
+    // quality is a saved target height, so the same choice applies to the next video too.
+    private fun buildQualityOptions(bundle: com.example.uplay.extractor.StreamBundle): List<VideoOption> {
+        val all = (bundle.progressiveVideos.filter { !it.url.isNullOrBlank() } +
+            bundle.videoOnly.filter { !it.url.isNullOrBlank() })
+        return all.sortedWith(
+            compareByDescending<VideoOption> { it.height }.thenBy { if (it.isVideoOnly) 1 else 0 }
+        ).distinctBy { it.height }
+    }
+
+    private fun pickedQuality(): VideoOption? {
+        if (qualityOptions.isEmpty()) return null
+        if (selectedQualityHeight < 0) return qualityOptions.first()
+        return qualityOptions.firstOrNull { it.height <= selectedQualityHeight } ?: qualityOptions.first()
+    }
+
+    private fun qualityLabel(option: VideoOption?): String =
+        option?.quality?.takeIf { it.isNotBlank() } ?: "Kualitas"
+
+    private fun showQualityPicker() {
+        val exo = player ?: return
+        if (qualityOptions.isEmpty()) return
+        val labels = qualityOptions.map { "${it.quality} ${it.formatSuffix}".trim() }.toMutableList()
+        labels.add(0, "Otomatis (tertinggi)")
+        val target = selectedQualityHeight
+        val checked = if (target < 0) 0 else {
+            val idx = qualityOptions.indexOfFirst { it.height == target }
+            if (idx >= 0) idx + 1 else 0
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Kualitas video")
+            .setSingleChoiceItems(labels.toTypedArray(), checked) { dialog, which ->
+                selectedQualityHeight = if (which == 0) -1 else qualityOptions[which - 1].height
+                statePrefs.edit().putInt("qualityHeight", selectedQualityHeight).apply()
+                val picked = pickedQuality() ?: return@setSingleChoiceItems
+                val factory = ProgressiveMediaSource.Factory(dataSourceFactory)
+                    .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(3))
+                pendingSeekMs = exo.currentPosition
+                seekApplied = false
+                val wasPlaying = exo.playWhenReady
+                currentVideoUrl = picked.url
+                currentAudioUrl = if (picked.isVideoOnly) currentAudioUrl else null
+                exo.setMediaSource(buildSource(factory, picked.url!!, currentAudioUrl))
+                exo.prepare()
+                exo.playWhenReady = wasPlaying
+                applySavedSubtitleChoice(exo)
+                binding.btnQuality.text = qualityLabel(picked)
+                dialog.dismiss()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
     }
 
     private fun fail() {
