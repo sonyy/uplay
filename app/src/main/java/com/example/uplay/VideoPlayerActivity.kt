@@ -1,5 +1,13 @@
 package com.example.uplay
 
+import android.app.PendingIntent
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
@@ -37,9 +45,36 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityVideoBinding
     private var player: ExoPlayer? = null
+    private var mediaSession: MediaSession? = null
+    private var audioManager: AudioManager? = null
+    private var focusPausedByExternal = false
+
+    // Same yield rule as the audio service: losing focus is a hard pause that never resumes
+    // automatically, so a call or another media app always wins while the video is open.
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                val exo = player
+                if (exo != null && (exo.isPlaying || exo.playWhenReady)) {
+                    focusPausedByExternal = true
+                    exo.pause()
+                }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> focusPausedByExternal = false
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val localUri = intent.getStringExtra(EXTRA_LOCAL_URI)?.takeIf { it.isNotBlank() }
+        val pageUrl = intent.getStringExtra(EXTRA_PAGE_URL)?.takeIf { it.isNotBlank() }
+        if (localUri == null && pageUrl == null) {
+            finish()
+            return
+        }
+
         binding = ActivityVideoBinding.inflate(layoutInflater)
         setContentView(binding.root)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -50,10 +85,15 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
         supportActionBar?.hide()
 
-        val exo = ExoPlayer.Builder(this).build()
+        audioManager = getSystemService(AudioManager::class.java)
+        val focusGranted = requestAudioFocus()
+
+        // Headphone unplug must pause like it does for the audio path.
+        val exo = ExoPlayer.Builder(this).setHandleAudioBecomingNoisy(true).build()
         player = exo
         binding.playerView.player = exo
-        exo.playWhenReady = true
+        setupMediaSession(exo)
+        exo.playWhenReady = focusGranted
         exo.addListener(object : androidx.media3.common.Player.Listener {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 Toast.makeText(
@@ -64,16 +104,103 @@ class VideoPlayerActivity : AppCompatActivity() {
             }
         })
 
-        val localUri = intent.getStringExtra(EXTRA_LOCAL_URI)?.takeIf { it.isNotBlank() }
-        val pageUrl = intent.getStringExtra(EXTRA_PAGE_URL)?.takeIf { it.isNotBlank() }
         when {
             localUri != null -> {
                 exo.setMediaItem(MediaItem.fromUri(Uri.parse(localUri)))
                 exo.prepare()
             }
-            pageUrl != null -> resolveAndPlay(exo, pageUrl)
-            else -> finish()
+            else -> pageUrl?.let { resolveAndPlay(exo, it) }
         }
+    }
+
+    private fun setupMediaSession(exo: ExoPlayer) {
+        val title = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: "Video"
+        mediaSession = MediaSession(this, "uplay-video").apply {
+            setCallback(object : MediaSession.Callback() {
+                override fun onPlay() {
+                    // A transport command from the island is a user request: it may resume,
+                    // but only after we win focus back from whoever took it.
+                    if (requestAudioFocus()) {
+                        focusPausedByExternal = false
+                        exo.play()
+                    }
+                }
+                override fun onPause() { exo.pause() }
+                override fun onSeekTo(pos: Long) { exo.seekTo(pos) }
+                override fun onStop() { exo.pause(); finish() }
+            })
+            setFlags(
+                MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
+                    MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS
+            )
+            setSessionActivity(appPendingIntent())
+            setMetadata(
+                MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, "Uplay")
+                    .build()
+            )
+            isActive = true
+        }
+        exo.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                publishSessionState(exo, isPlaying)
+            }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                publishSessionState(exo, exo.isPlaying)
+            }
+        })
+        publishSessionState(exo, false)
+    }
+
+    private fun publishSessionState(exo: ExoPlayer, playing: Boolean) {
+        val state = when (exo.playbackState) {
+            androidx.media3.common.Player.STATE_BUFFERING -> PlaybackState.STATE_BUFFERING
+            androidx.media3.common.Player.STATE_READY ->
+                if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+            androidx.media3.common.Player.STATE_ENDED -> PlaybackState.STATE_STOPPED
+            else -> PlaybackState.STATE_NONE
+        }
+        mediaSession?.setPlaybackState(
+            PlaybackState.Builder()
+                .setActions(
+                    PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
+                        PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SEEK_TO
+                )
+                .setState(state, exo.currentPosition, if (playing) 1f else 0f)
+                .build()
+        )
+    }
+
+    private fun appPendingIntent(): PendingIntent {
+        val launch = packageManager.getLaunchIntentForPackage(packageName) ?: Intent()
+        launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        return PendingIntent.getActivity(
+            this, 0, launch,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun buildFocusRequest(): AudioFocusRequest =
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+            )
+            .setOnAudioFocusChangeListener(focusChangeListener)
+            .build()
+
+    private fun requestAudioFocus(): Boolean {
+        val grant = runCatching { audioManager?.requestAudioFocus(buildFocusRequest()) }
+            .getOrNull() ?: AudioManager.AUDIOFOCUS_REQUEST_FAILED
+        return grant == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    private fun abandonAudioFocus() {
+        focusPausedByExternal = false
+        runCatching { audioManager?.abandonAudioFocusRequest(buildFocusRequest()) }
     }
 
     private fun resolveAndPlay(exo: ExoPlayer, pageUrl: String) {
@@ -119,6 +246,10 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        abandonAudioFocus()
+        mediaSession?.isActive = false
+        mediaSession?.release()
+        mediaSession = null
         player?.release()
         player = null
         super.onDestroy()
