@@ -44,7 +44,8 @@ class ChannelActivity : AppCompatActivity() {
         adapter = VideoAdapter(
             items,
             onVideoClick = { item -> showDownloadSheet(item) },
-            onChannelClick = { /* already here */ }
+            onChannelClick = { /* already here */ },
+            onPlayVideoClick = { item -> playVideo(item) }
         )
         binding.recycler.layoutManager = LinearLayoutManager(this)
         binding.recycler.adapter = adapter
@@ -123,6 +124,14 @@ class ChannelActivity : AppCompatActivity() {
                 binding.progress.visibility = View.GONE
             }
         }
+    }
+
+    private fun playVideo(item: VideoItem) {
+        if (PlaybackStateHolder.state.value.isPlaying) AudioStreamPlayerFacade.pause(this)
+        startActivity(android.content.Intent(this, VideoPlayerActivity::class.java).apply {
+            putExtra(VideoPlayerActivity.EXTRA_PAGE_URL, item.url)
+            putExtra(VideoPlayerActivity.EXTRA_TITLE, item.name)
+        })
     }
 
     private fun showDownloadSheet(item: VideoItem) {

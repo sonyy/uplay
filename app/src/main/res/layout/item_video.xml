@@ -47,6 +47,19 @@
             app:tint="#FFFFFF" />
 
         <ImageButton
+            android:id="@+id/btnVideo"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_gravity="center_vertical|end"
+            android:layout_marginEnd="2dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_video"
+            android:contentDescription="Putar video"
+            android:scaleType="fitCenter"
+            android:padding="8dp"
+            app:tint="#FFFFFF" />
+
+        <ImageButton
             android:id="@+id/btnPlay"
             android:layout_width="40dp"
             android:layout_height="40dp"

@@ -16,6 +16,7 @@ class VideoAdapter(
     private val onVideoClick: (VideoItem) -> Unit,
     private val onChannelClick: (VideoItem) -> Unit,
     private val onPlayClick: (VideoItem) -> Unit = {},
+    private val onPlayVideoClick: (VideoItem) -> Unit = {},
     private val onAddToPlaylistClick: (VideoItem) -> Unit = {},
     private val playingUrlProvider: () -> String? = { null },
     private val isActivelyPlayingProvider: () -> Boolean = { false }
@@ -29,6 +30,7 @@ class VideoAdapter(
         val duration: TextView = v.findViewById(R.id.duration)
         val channelAvatar: ImageView = v.findViewById(R.id.channelAvatar)
         val btnPlay: ImageButton = v.findViewById(R.id.btnPlay)
+        val btnVideo: ImageButton = v.findViewById(R.id.btnVideo)
         val btnAddPlaylist: ImageButton = v.findViewById(R.id.btnAddPlaylist)
     }
 
@@ -77,6 +79,7 @@ class VideoAdapter(
         )
         holder.btnPlay.contentDescription = if (activelyPlaying) "Jeda audio" else "Putar audio"
         holder.btnPlay.setOnClickListener { onPlayClick(item) }
+        holder.btnVideo.setOnClickListener { onPlayVideoClick(item) }
         holder.btnAddPlaylist.setOnClickListener { onAddToPlaylistClick(item) }
 
         holder.itemView.setOnClickListener { onVideoClick(item) }
