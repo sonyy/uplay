@@ -178,6 +178,13 @@ object Extractor {
             fallbackStream(videoUrl)?.let { fb ->
                 if (fb.progressiveVideos.isNotEmpty() || fb.videoOnly.isNotEmpty()) return fb
             }
+            return primary
+        }
+        // Primary has video but no subtitles: borrow them from a fallback instance.
+        if (primary.subtitles.isEmpty()) {
+            fallbackStream(videoUrl)?.let { fb ->
+                if (fb.subtitles.isNotEmpty()) return primary.copy(subtitles = fb.subtitles)
+            }
         }
         return primary
     }
@@ -241,7 +248,8 @@ object Extractor {
                 SubtitleOption(
                     label = stream.displayLanguageName ?: stream.name ?: "Subtitle",
                     url = stream.content,
-                    languageCode = stream.languageTag
+                    languageCode = stream.languageTag,
+                    mimeType = stream.format?.mimeType ?: "application/ttml+xml"
                 )
             }
         return StreamBundle(
@@ -264,11 +272,12 @@ object Extractor {
     private fun fallbackStream(videoUrl: String): StreamBundle? {
         val videoId = extractVideoId(videoUrl) ?: return null
         for (base in PIPED_INSTANCES) {
-            val parsed = runCatching {
-                val root = JSONObject(fetchJsonText("$base/streams/$videoId") ?: return@runCatching null)
-                Triple(parsePipedAudios(root), parsePipedVideos(root).first, parsePipedVideos(root).second)
+            val root = runCatching {
+                JSONObject(fetchJsonText("$base/streams/$videoId") ?: return@runCatching null)
             }.getOrNull() ?: continue
-            val (audios, progressive, videoOnly) = parsed
+            val audios = parsePipedAudios(root)
+            val (progressive, videoOnly) = parsePipedVideos(root)
+            val subs = parsePipedSubtitles(root)
             if (audios.isNotEmpty() || progressive.isNotEmpty() || videoOnly.isNotEmpty()) {
                 return StreamBundle(
                     id = videoId,
@@ -282,16 +291,18 @@ object Extractor {
                     viewCount = 0,
                     progressiveVideos = progressive,
                     videoOnly = videoOnly,
-                    audios = audios.sortedByDescending { it.bitrate }
+                    audios = audios.sortedByDescending { it.bitrate },
+                    subtitles = subs
                 )
             }
         }
         for (base in INVIDIOUS_INSTANCES) {
-            val parsed = runCatching {
-                val root = JSONObject(fetchJsonText("$base/api/v1/videos/$videoId?local=true") ?: return@runCatching null)
-                Triple(parseInvidiousAudios(root, base), parseInvidiousVideos(root, base).first, parseInvidiousVideos(root, base).second)
+            val root = runCatching {
+                JSONObject(fetchJsonText("$base/api/v1/videos/$videoId?local=true") ?: return@runCatching null)
             }.getOrNull() ?: continue
-            val (audios, progressive, videoOnly) = parsed
+            val audios = parseInvidiousAudios(root, base)
+            val (progressive, videoOnly) = parseInvidiousVideos(root, base)
+            val subs = parseInvidiousSubtitles(root, base)
             if (audios.isNotEmpty() || progressive.isNotEmpty() || videoOnly.isNotEmpty()) {
                 return StreamBundle(
                     id = videoId,
@@ -305,7 +316,8 @@ object Extractor {
                     viewCount = 0,
                     progressiveVideos = progressive,
                     videoOnly = videoOnly,
-                    audios = audios.sortedByDescending { it.bitrate }
+                    audios = audios.sortedByDescending { it.bitrate },
+                    subtitles = subs
                 )
             }
         }
@@ -358,6 +370,34 @@ private fun extractVideoId(videoUrl: String): String? {
         }
     }
     return null
+}
+
+private fun parsePipedSubtitles(root: JSONObject): List<SubtitleOption> {
+    val arr = root.optJSONArray("subtitles") ?: return emptyList()
+    val out = ArrayList<SubtitleOption>(arr.length())
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val url = o.optString("url").takeIf { it.isNotBlank() } ?: continue
+        val mime = o.optString("mimeType").ifBlank { "application/ttml+xml" }
+        val label = o.optString("name").ifBlank { o.optString("code").ifBlank { "Subtitle" } }
+        val code = o.optString("code").ifBlank { null }
+        out.add(SubtitleOption(label = label, url = url, languageCode = code, mimeType = mime))
+    }
+    return out
+}
+
+private fun parseInvidiousSubtitles(root: JSONObject, base: String): List<SubtitleOption> {
+    val arr = root.optJSONArray("captions") ?: return emptyList()
+    val out = ArrayList<SubtitleOption>(arr.length())
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        var url = o.optString("url").takeIf { it.isNotBlank() } ?: continue
+        if (url.startsWith("/")) url = base.trimEnd('/') + url
+        val label = o.optString("label").ifBlank { o.optString("languageCode").ifBlank { "Subtitle" } }
+        val code = o.optString("languageCode").ifBlank { null }
+        out.add(SubtitleOption(label = label, url = url, languageCode = code))
+    }
+    return out
 }
 
 private fun parsePipedAudios(root: JSONObject): List<AudioOption> {
@@ -629,7 +669,8 @@ data class AudioOption(
 data class SubtitleOption(
     val label: String,
     val url: String,
-    val languageCode: String?
+    val languageCode: String?,
+    val mimeType: String = "application/ttml+xml"
 )
 
 data class StreamBundle(
