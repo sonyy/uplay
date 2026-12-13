@@ -453,6 +453,25 @@ class PlaylistActivity : AppCompatActivity() {
     private fun showDownloadSheet(position: Int) {
         val playlist = currentPlaylist()
         val entry = playlist.entries.getOrNull(position) ?: return
+        // Local item (folder import / existing download): if it is not MP3 yet, offer a
+        // straight local convert instead of resolving the page again over the network.
+        val localSource = entry.localPath?.takeIf { it.isNotBlank() }
+            ?: entry.localUri?.takeIf { it.isNotBlank() }
+        val suffix = localSource?.substringAfterLast('.', "")?.lowercase().orEmpty()
+        if (localSource != null && suffix != "mp3") {
+            AlertDialog.Builder(this)
+                .setTitle(entry.title.ifBlank { "Item lokal" })
+                .setMessage("File lokal (${suffix.uppercase()}) belum MP3.\n\nConvert ke MP3 ditempat (tanpa unduh ulang), atau unduh dari YouTube seperti biasa?")
+                .setPositiveButton("Convert MP3") { _, _ -> convertLocalToMp3(entry, localSource) }
+                .setNeutralButton("Download dari YouTube") { _, _ -> openDownloadSheet(entry) }
+                .setNegativeButton("Batal", null)
+                .show()
+            return
+        }
+        openDownloadSheet(entry)
+    }
+
+    private fun openDownloadSheet(entry: PlaylistEntry) {
         val sheet = DownloadBottomSheet.newInstance(
             entry.videoUrl,
             entry.title.ifBlank { entry.videoUrl },
@@ -460,6 +479,52 @@ class PlaylistActivity : AppCompatActivity() {
             ""
         )
         sheet.show(supportFragmentManager, "download_sheet")
+    }
+
+    private fun convertLocalToMp3(entry: PlaylistEntry, localSource: String) {
+        val ctx = this
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Convert MP3")
+            .setMessage("Menyiapkan...")
+            .setCancelable(false)
+            .show()
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val sourceFile = if (localSource.contains("://")) {
+                    val tmp = java.io.File(cacheDir, "convert_source_${System.currentTimeMillis()}")
+                    contentResolver.openInputStream(Uri.parse(localSource))?.use { input ->
+                        tmp.outputStream().use { input.copyTo(it) }
+                    } ?: throw IllegalStateException("Sumber tidak terbaca")
+                    tmp
+                } else {
+                    java.io.File(localSource)
+                }
+                if (!sourceFile.exists() || sourceFile.length() == 0L) {
+                    throw IllegalStateException("File lokal tidak ditemukan")
+                }
+                val base = entry.title.ifBlank { "audio" }
+                val mp3Tmp = AudioToMp3Converter.convertToMp3(ctx, sourceFile, base, 192) { p ->
+                    runOnUiThread { dialog.setMessage(p.message) }
+                }
+                val saved = com.example.uplay.download.SaveFolder.write(
+                    ctx, mp3Tmp, "$base.mp3", "audio/mpeg"
+                )
+                PlaylistStore.upsertLocalDownload(
+                    ctx,
+                    entry.copy(localPath = saved.absolutePath, streamUrl = null)
+                )
+                withContext(Dispatchers.Main) {
+                    dialog.dismiss()
+                    Toast.makeText(ctx, "MP3 tersimpan", Toast.LENGTH_SHORT).show()
+                    render()
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    dialog.dismiss()
+                    Toast.makeText(ctx, "Convert gagal: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     private fun onPlayPauseAt(position: Int) {
