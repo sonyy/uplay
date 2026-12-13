@@ -495,8 +495,7 @@ class PlaylistAdapter(
     private var progress: Map<String, AudioPrefetcher.PrefetchProgress> = emptyMap()
 
     fun submit(newItems: List<PlaylistEntry>, newCurrent: Int, main: Boolean) {
-        val structuralChange = items.map { it.videoUrl } != newItems.map { it.videoUrl } ||
-            items.size != newItems.size
+        val structuralChange = items != newItems
         val oldCurrent = currentIndex
         items = newItems
         currentIndex = newCurrent
@@ -521,7 +520,7 @@ class PlaylistAdapter(
         // memicu animasi change RecyclerView tiap chunk -> list berkedip.
         for (i in progressDirtyIndices(old, map, items)) {
             val holder = recyclerView.findViewHolderForAdapterPosition(i) as? VH ?: continue
-            bindProgress(holder, map[items[i].videoUrl])
+            bindProgress(holder, progressForEntry(items[i], map))
         }
     }
 
@@ -606,7 +605,7 @@ class PlaylistAdapter(
         )
         holder.ivPlayingEq.visibility = if (activelyPlaying) View.VISIBLE else View.GONE
 
-        bindProgress(holder, progress[entry.videoUrl])
+        bindProgress(holder, progressForEntry(entry, progress))
 
         holder.btnPlayPause.setImageResource(
             if (activelyPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
