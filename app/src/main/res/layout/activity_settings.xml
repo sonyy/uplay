@@ -3,13 +3,13 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#101114">
+    android:background="#000000">
 
     <androidx.appcompat.widget.Toolbar
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="#181A20"
+        android:background="#000000"
         android:theme="@style/ThemeOverlay.AppCompat.Dark.ActionBar"
         android:title="Pengaturan" />
 
@@ -70,7 +70,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Pilih Folder Lain"
-                    android:backgroundTint="#2563EB"
+                    android:background="@drawable/bg_button"
                     android:textColor="#FFFFFF" />
 
                 <Button
@@ -78,7 +78,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Kembalikan ke Default"
-                    android:backgroundTint="#374151"
+                    android:backgroundTint="#FFFFFF"
                     android:textColor="#FFFFFF"
                     android:layout_marginTop="8dp"
                     android:visibility="gone" />

@@ -4,7 +4,7 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:padding="16dp"
-    android:background="#181A20">
+    android:background="#000000">
 
     <TextView
         android:id="@+id/title"
@@ -42,7 +42,7 @@
         android:id="@+id/errorText"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:textColor="#FF8A80"
+        android:textColor="#FFFFFF"
         android:layout_marginTop="8dp"
         android:visibility="gone" />
 
@@ -66,7 +66,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:background="#22252E" />
+            android:background="#000000" />
 
         <Button
             android:id="@+id/btnDownloadVideo"
@@ -78,7 +78,7 @@
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:background="#333844"
+            android:background="#000000"
             android:layout_marginVertical="14dp" />
 
         <TextView
@@ -93,7 +93,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:background="#22252E" />
+            android:background="#000000" />
 
         <Button
             android:id="@+id/btnDownloadAudio"

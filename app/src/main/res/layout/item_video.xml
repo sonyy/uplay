@@ -17,7 +17,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:scaleType="centerCrop"
-            android:background="#2A2E38"
+            android:background="#000000"
             android:contentDescription="Thumbnail" />
 
         <TextView

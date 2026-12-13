@@ -48,7 +48,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:text="Mengunduh... 45%"
-                android:textColor="#2196F3"
+                android:textColor="#FFFFFF"
                 android:textSize="11sp"
                 android:maxLines="1"
                 android:ellipsize="end" />
@@ -107,6 +107,6 @@
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:layout_marginTop="8dp"
-        android:background="#2A2E38" />
+        android:background="#000000" />
 
 </LinearLayout>

@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:background="#181A20"
+    android:background="#000000"
     android:paddingStart="12dp"
     android:paddingEnd="12dp"
     android:paddingTop="2dp"

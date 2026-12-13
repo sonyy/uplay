@@ -4,13 +4,13 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#101114">
+    android:background="#000000">
 
     <androidx.appcompat.widget.Toolbar
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#181A20"
+        android:background="#000000"
         app:navigationIcon="@android:drawable/ic_media_previous"
         app:title="Channel"
         app:titleTextColor="#FFFFFF" />
@@ -20,7 +20,7 @@
         android:layout_width="match_parent"
         android:layout_height="120dp"
         android:scaleType="centerCrop"
-        android:background="#22252E"
+        android:background="#000000"
         android:contentDescription="Banner" />
 
     <LinearLayout

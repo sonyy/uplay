@@ -666,7 +666,7 @@ class PlaylistAdapter(
         holder.tvTitle.text = entry.title.ifBlank { entry.videoUrl }
         holder.tvUploader.text = entry.uploader
         holder.tvTitle.setTextColor(
-            if (isCurrent) 0xFF4CAF50.toInt() else android.graphics.Color.WHITE
+            if (isCurrent) android.graphics.Color.WHITE else 0xFF9E9E9E.toInt()
         )
         holder.ivPlayingEq.visibility = if (activelyPlaying) View.VISIBLE else View.GONE
 
