@@ -530,7 +530,8 @@ class PlaylistActivity : AppCompatActivity() {
     inner class PlaylistItemTouchHelper : ItemTouchHelper.Callback() {
         override fun getMovementFlags(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder): Int {
             val dragFlags = ItemTouchHelper.UP or ItemTouchHelper.DOWN
-            return makeMovementFlags(dragFlags, 0)
+            val swipeFlags = ItemTouchHelper.START or ItemTouchHelper.END
+            return makeMovementFlags(dragFlags, swipeFlags)
         }
 
         override fun onMove(
@@ -546,10 +547,17 @@ class PlaylistActivity : AppCompatActivity() {
             return true
         }
 
-        override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {}
+        override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
+            val pos = viewHolder.bindingAdapterPosition
+            if (pos == RecyclerView.NO_POSITION) {
+                adapter.notifyDataSetChanged()
+                return
+            }
+            removeAt(pos)
+        }
 
         override fun isLongPressDragEnabled(): Boolean = true
-        override fun isItemViewSwipeEnabled(): Boolean = false
+        override fun isItemViewSwipeEnabled(): Boolean = true
     }
 }
 
@@ -652,8 +660,6 @@ class PlaylistAdapter(
         val btnVideo: ImageButton = view.findViewById(R.id.btnVideo)
         val btnDownload: ImageButton = view.findViewById(R.id.btnDownload)
         val btnAddToPlaylist: ImageButton = view.findViewById(R.id.btnAddToPlaylist)
-        val btnRemove: ImageButton = view.findViewById(R.id.btnRemove)
-        val ivPlayingEq: ImageView = view.findViewById(R.id.ivPlayingEq)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -678,8 +684,6 @@ class PlaylistAdapter(
         holder.tvTitle.setTextColor(
             if (isCurrent) 0xFFE3E3E3.toInt() else 0xFF9E9E9E.toInt()
         )
-        holder.ivPlayingEq.visibility = if (activelyPlaying) View.VISIBLE else View.GONE
-
         bindProgress(holder, progressForEntry(entry, progress))
 
         holder.btnPlayPause.setImageResource(
@@ -702,10 +706,6 @@ class PlaylistAdapter(
         holder.btnAddToPlaylist.setOnClickListener {
             val pos = holder.bindingAdapterPosition
             if (pos != RecyclerView.NO_POSITION) onAddToOtherClick(pos)
-        }
-        holder.btnRemove.setOnClickListener {
-            val pos = holder.bindingAdapterPosition
-            if (pos != RecyclerView.NO_POSITION) onRemoveClick(pos)
         }
         holder.itemView.setOnClickListener {
             val pos = holder.bindingAdapterPosition
