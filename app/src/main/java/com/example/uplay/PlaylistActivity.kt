@@ -499,6 +499,9 @@ class PlaylistActivity : AppCompatActivity() {
         if (PlaybackStateHolder.state.value.isPlaying) AudioStreamPlayerFacade.pause(this)
         val intent = Intent(this, VideoPlayerActivity::class.java).apply {
             putExtra(VideoPlayerActivity.EXTRA_TITLE, entry.title)
+            // Always carry the page URL so the player can fall back to streaming when the
+            // local copy turns out to be unreadable (scoped storage / deleted file).
+            if (entry.videoUrl.isNotBlank()) putExtra(VideoPlayerActivity.EXTRA_PAGE_URL, entry.videoUrl)
             val localUri = entry.localUri?.takeIf { it.isNotBlank() }
             val localPath = entry.localPath?.takeIf { it.isNotBlank() }
                 ?.takeIf { java.io.File(it).let { f -> f.exists() && f.canRead() } }
@@ -508,7 +511,6 @@ class PlaylistActivity : AppCompatActivity() {
                     VideoPlayerActivity.EXTRA_LOCAL_URI,
                     Uri.fromFile(java.io.File(localPath)).toString()
                 )
-                else -> putExtra(VideoPlayerActivity.EXTRA_PAGE_URL, entry.videoUrl)
             }
         }
         startActivity(intent)
