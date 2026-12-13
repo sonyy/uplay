@@ -290,7 +290,11 @@ class ExoPlaybackService : Service() {
         player.pause()
         paused = true
         publishState(isLoading = false, isPlaying = false, isPaused = true)
-        syncSession(PlaybackState.STATE_PAUSED)
+        // The video session owns the island/lockscreen while a video is up. An active audio
+        // session here is what made island "play" resume audio instead of the paused video.
+        mediaSession?.isActive = false
+        stopForegroundCompat()
+        stopSelf()
     }
 
     private fun pausePlaybackInternal() {

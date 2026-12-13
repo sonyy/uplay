@@ -15,11 +15,13 @@ import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -29,6 +31,7 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.example.uplay.databinding.ActivityVideoBinding
 import com.example.uplay.extractor.Extractor
+import com.example.uplay.extractor.SubtitleOption
 import com.example.uplay.extractor.pickCompanionAudio
 import com.example.uplay.extractor.preferOriginalLanguage
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +79,15 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var focusPausedByExternal = false
     private var playingLocalFile = false
     private var fellBackToStream = false
+    private var pendingSeekMs = 0L
+    private var seekApplied = false
+    private var pendingPlay = true
+    private var subtitleOptions: List<SubtitleOption> = emptyList()
+    private var selectedSubtitleIndex = -1
+    private var currentVideoUrl: String? = null
+    private var currentAudioUrl: String? = null
+
+    private val statePrefs by lazy { getSharedPreferences("video_state", MODE_PRIVATE) }
 
     // Same yield rule as the audio service: losing focus is a hard pause that never resumes
     // automatically, so a call or another media app always wins while the video is open.
@@ -103,6 +115,14 @@ class VideoPlayerActivity : AppCompatActivity() {
             return
         }
 
+        // Restore the exact position/state of this item when the activity is recreated
+        // (island tap, task relaunch, process death) — "state terakhir" means continue in place.
+        val itemKey = pageUrl ?: localUri
+        if (statePrefs.getString("itemKey", null) == itemKey) {
+            pendingSeekMs = statePrefs.getLong("position", 0L)
+            pendingPlay = statePrefs.getBoolean("playing", true)
+        }
+
         binding = ActivityVideoBinding.inflate(layoutInflater)
         setContentView(binding.root)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -114,6 +134,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         supportActionBar?.hide()
         VideoPlaybackRegistry.attach(this)
         binding.btnRotate.setOnClickListener { toggleOrientation() }
+        binding.btnSubtitle.setOnClickListener { showSubtitlePicker() }
 
         audioManager = getSystemService(AudioManager::class.java)
         val focusGranted = requestAudioFocus()
@@ -123,7 +144,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         player = exo
         binding.playerView.player = exo
         setupMediaSession(exo)
-        exo.playWhenReady = focusGranted
+        exo.playWhenReady = focusGranted && pendingPlay
         exo.addListener(object : androidx.media3.common.Player.Listener {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 // A stale/unreadable local copy (scoped storage, deleted file) must not stop
@@ -189,12 +210,28 @@ class VideoPlayerActivity : AppCompatActivity() {
                     .build()
             )
             isActive = true
+            ContextCompat.startForegroundService(
+                this@VideoPlayerActivity,
+                Intent(this@VideoPlayerActivity, VideoPlaybackService::class.java).apply {
+                    action = VideoPlaybackService.ACTION_START
+                    putExtra(VideoPlaybackService.EXTRA_TOKEN, sessionToken)
+                    putExtra(VideoPlaybackService.EXTRA_TITLE, title)
+                    intent.getStringExtra(EXTRA_PAGE_URL)?.let { putExtra(VideoPlaybackService.EXTRA_PAGE_URL, it) }
+                    intent.getStringExtra(EXTRA_LOCAL_URI)?.let { putExtra(VideoPlaybackService.EXTRA_LOCAL_URI, it) }
+                }
+            )
         }
         exo.addListener(object : androidx.media3.common.Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 publishSessionState(exo, isPlaying)
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == androidx.media3.common.Player.STATE_READY &&
+                    !seekApplied && pendingSeekMs > 0
+                ) {
+                    seekApplied = true
+                    exo.seekTo(pendingSeekMs.coerceAtMost(exo.duration.coerceAtLeast(0L)))
+                }
                 publishSessionState(exo, exo.isPlaying)
             }
         })
@@ -285,13 +322,20 @@ class VideoPlayerActivity : AppCompatActivity() {
                 fail()
                 return@launch
             }
+            subtitleOptions = bundle.subtitles
+            selectedSubtitleIndex = statePrefs.getInt("subtitleIndex", -1)
+                .takeIf { it in subtitleOptions.indices } ?: -1
+            binding.btnSubtitle.visibility =
+                if (subtitleOptions.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+
             val factory = ProgressiveMediaSource.Factory(dataSourceFactory)
                 .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(3))
             val progressive = bundle.progressiveVideos
                 .filter { !it.url.isNullOrBlank() }
                 .maxByOrNull { it.height }
-            val source = if (progressive != null) {
-                factory.createMediaSource(MediaItem.fromUri(progressive.url!!))
+            if (progressive != null) {
+                currentVideoUrl = progressive.url
+                currentAudioUrl = null
             } else {
                 val videoOnly = bundle.videoOnly
                     .filter { !it.url.isNullOrBlank() }
@@ -300,23 +344,88 @@ class VideoPlayerActivity : AppCompatActivity() {
                     fail()
                     return@launch
                 }
-                val videoSource = factory.createMediaSource(MediaItem.fromUri(videoOnly.url!!))
-                val audioUrl = (pickCompanionAudio(bundle.audios, videoOnly.formatSuffix)
+                currentVideoUrl = videoOnly.url
+                currentAudioUrl = (pickCompanionAudio(bundle.audios, videoOnly.formatSuffix)
                     ?: preferOriginalLanguage(bundle.audios))?.url
-                if (audioUrl.isNullOrBlank()) {
-                    videoSource
-                } else {
-                    MergingMediaSource(videoSource, factory.createMediaSource(MediaItem.fromUri(audioUrl)))
-                }
             }
-            exo.setMediaSource(source)
+            exo.setMediaSource(buildSource(factory, currentVideoUrl!!, currentAudioUrl))
             exo.prepare()
         }
+    }
+
+    private fun subtitleMime(url: String): String {
+        val clean = url.substringBefore('?').lowercase()
+        return when {
+            clean.endsWith(".srt") -> MimeTypes.APPLICATION_SUBRIP
+            clean.endsWith(".ttml") || clean.endsWith(".xml") -> MimeTypes.APPLICATION_TTML
+            else -> MimeTypes.TEXT_VTT
+        }
+    }
+
+    private fun mediaItemWithSubtitle(videoUrl: String, subtitle: SubtitleOption?): MediaItem {
+        val builder = MediaItem.fromUri(videoUrl).buildUpon()
+        if (subtitle != null) {
+            builder.setSubtitleConfigurations(
+                listOf(
+                    MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle.url))
+                        .setMimeType(subtitleMime(subtitle.url))
+                        .setLanguage(subtitle.languageCode ?: "und")
+                        .build()
+                )
+            )
+        }
+        return builder.build()
+    }
+
+    private fun buildSource(
+        factory: ProgressiveMediaSource.Factory,
+        videoUrl: String,
+        audioUrl: String?,
+    ): androidx.media3.exoplayer.source.MediaSource {
+        val subtitle = subtitleOptions.getOrNull(selectedSubtitleIndex)
+        val videoSource = factory.createMediaSource(mediaItemWithSubtitle(videoUrl, subtitle))
+        if (audioUrl.isNullOrBlank()) return videoSource
+        return MergingMediaSource(videoSource, factory.createMediaSource(MediaItem.fromUri(audioUrl)))
+    }
+
+    private fun showSubtitlePicker() {
+        val exo = player ?: return
+        val videoUrl = currentVideoUrl ?: return
+        val labels = listOf("Mati") + subtitleOptions.map { it.label }
+        val checked = (selectedSubtitleIndex + 1).coerceIn(0, labels.lastIndex)
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Subtitle")
+            .setSingleChoiceItems(labels.toTypedArray(), checked) { dialog, which ->
+                selectedSubtitleIndex = which - 1
+                statePrefs.edit().putInt("subtitleIndex", selectedSubtitleIndex).apply()
+                val factory = ProgressiveMediaSource.Factory(dataSourceFactory)
+                    .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(3))
+                pendingSeekMs = exo.currentPosition
+                seekApplied = false
+                val wasPlaying = exo.playWhenReady
+                exo.setMediaSource(buildSource(factory, videoUrl, currentAudioUrl))
+                exo.prepare()
+                exo.playWhenReady = wasPlaying
+                dialog.dismiss()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
     }
 
     private fun fail() {
         Toast.makeText(this, "Stream video tidak tersedia", Toast.LENGTH_SHORT).show()
         finish()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        player?.let { exo ->
+            statePrefs.edit()
+                .putString("itemKey", intent.getStringExtra(EXTRA_PAGE_URL) ?: intent.getStringExtra(EXTRA_LOCAL_URI))
+                .putLong("position", exo.currentPosition)
+                .putBoolean("playing", exo.playWhenReady)
+                .apply()
+        }
     }
 
     override fun onResume() {
@@ -343,6 +452,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         VideoPlaybackRegistry.detach(this)
+        stopService(Intent(this, VideoPlaybackService::class.java))
         abandonAudioFocus()
         mediaSession?.isActive = false
         mediaSession?.release()

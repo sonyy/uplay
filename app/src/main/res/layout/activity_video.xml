@@ -14,6 +14,21 @@
         app:use_controller="true" />
 
     <ImageButton
+        android:id="@+id/btnSubtitle"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_gravity="top|end"
+        android:layout_margin="16dp"
+        android:layout_marginEnd="68dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:src="@drawable/ic_subtitle"
+        android:contentDescription="Pilih subtitle"
+        android:scaleType="fitCenter"
+        android:padding="10dp"
+        android:visibility="gone"
+        app:tint="#E3E3E3" />
+
+    <ImageButton
         android:id="@+id/btnRotate"
         android:layout_width="44dp"
         android:layout_height="44dp"

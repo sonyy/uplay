@@ -226,6 +226,15 @@ object Extractor {
                     trackName = it.audioTrackName
                 )
             }
+        val subtitles = info.subtitles
+            .filter { it.content.isNotBlank() }
+            .map { stream ->
+                SubtitleOption(
+                    label = stream.displayLanguageName ?: stream.name ?: "Subtitle",
+                    url = stream.content,
+                    languageCode = stream.languageTag
+                )
+            }
         return StreamBundle(
             id = info.id,
             title = info.name,
@@ -238,7 +247,8 @@ object Extractor {
             viewCount = info.viewCount,
             progressiveVideos = progressive,
             videoOnly = videoOnly,
-            audios = audio
+            audios = audio,
+            subtitles = subtitles
         )
     }
 
@@ -545,6 +555,12 @@ data class AudioOption(
     val trackName: String? = null
 )
 
+data class SubtitleOption(
+    val label: String,
+    val url: String,
+    val languageCode: String?
+)
+
 data class StreamBundle(
     val id: String,
     val title: String,
@@ -557,7 +573,8 @@ data class StreamBundle(
     val viewCount: Long,
     val progressiveVideos: List<VideoOption>,
     val videoOnly: List<VideoOption>,
-    val audios: List<AudioOption>
+    val audios: List<AudioOption>,
+    val subtitles: List<SubtitleOption> = emptyList()
 )
 
 class OkHttpDownloader(private val client: OkHttpClient) : Downloader() {
