@@ -351,7 +351,9 @@ object PlaylistStore {
 
     fun playlists(context: Context): List<NamedPlaylist> = synchronized(lock) {
         if (!loaded) load(context)
-        _playlistsFlow.value
+        // Every playlist list in the app is A-Z; sort once at the source so no
+        // caller can accidentally show creation order.
+        _playlistsFlow.value.sortedBy { it.name.lowercase(java.util.Locale.getDefault()) }
     }
 
     fun mainPlaylist(context: Context): NamedPlaylist = synchronized(lock) {
