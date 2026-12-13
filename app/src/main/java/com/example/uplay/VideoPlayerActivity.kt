@@ -164,6 +164,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
         binding.btnQuality.setOnClickListener { showQualityPicker() }
         binding.btnSubtitle.setOnClickListener { showSubtitlePicker() }
+        binding.btnAudio.setOnClickListener { showAudioPicker() }
         // Quality hides/shows with the controller: in fullscreen it auto-hides like
         // play/pause/seek instead of floating over the video.
         binding.playerView.setControllerVisibilityListener(object : androidx.media3.ui.PlayerView.ControllerVisibilityListener {
@@ -173,6 +174,9 @@ class VideoPlayerActivity : AppCompatActivity() {
                     if (show && qualityOptions.isNotEmpty()) android.view.View.VISIBLE else android.view.View.GONE
                 binding.btnSubtitle.visibility =
                     if (show && subtitleOptions.isNotEmpty()) android.view.View.VISIBLE else android.view.View.GONE
+                binding.btnAudio.visibility =
+                    if (show && audioOptions.size > 1 && pickedQuality()?.isVideoOnly == true)
+                        android.view.View.VISIBLE else android.view.View.GONE
             }
         })
 
@@ -376,8 +380,11 @@ class VideoPlayerActivity : AppCompatActivity() {
             }
             subtitleOptions = bundle.subtitles
             if (subtitleOptions.isNotEmpty()) binding.btnSubtitle.visibility = android.view.View.VISIBLE
-            selectedSubtitleIndex = statePrefs.getInt("subtitleIndex", -1)
-                .takeIf { it in subtitleOptions.indices } ?: -1
+            selectedSubtitleIndex = run {
+                val savedLang = statePrefs.getString("subtitleLanguage", null)
+                val idx = subtitleOptions.indexOfFirst { it.languageCode == savedLang }
+                if (idx >= 0) idx else -1
+            }
             qualityOptions = buildQualityOptions(bundle)
             selectedQualityHeight = statePrefs.getInt("qualityHeight", -1)
             binding.btnQuality.text = qualityLabel(pickedQuality())
@@ -402,6 +409,10 @@ class VideoPlayerActivity : AppCompatActivity() {
             } else {
                 null
             }
+            binding.btnAudio.text = audioOptions.firstOrNull { it.url == currentAudioUrl }
+                ?.let { audioLanguageLabel(it).take(18) } ?: "Audio"
+            binding.btnAudio.visibility =
+                if (picked.isVideoOnly && audioOptions.size > 1) android.view.View.VISIBLE else android.view.View.GONE
             exo.setMediaSource(buildSource(factory, currentVideoUrl!!, currentAudioUrl))
             exo.prepare()
             // Nothing may clear this between prepare and READY: an unlucky focus/order race
@@ -412,11 +423,13 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun subtitleMime(url: String): String {
-        val clean = url.substringBefore('?').lowercase()
+    private fun subtitleMime(sub: SubtitleOption): String {
+        sub.mimeType.takeIf { it.isNotBlank() }?.let { return it }
+        val url = sub.url.lowercase()
         return when {
-            clean.endsWith(".srt") -> MimeTypes.APPLICATION_SUBRIP
-            clean.endsWith(".ttml") || clean.endsWith(".xml") -> MimeTypes.APPLICATION_TTML
+            url.contains("fmt=srt") || url.substringBefore('?').endsWith(".srt") -> MimeTypes.APPLICATION_SUBRIP
+            url.contains("fmt=ttml") || url.substringBefore('?').endsWith(".ttml") ||
+                url.substringBefore('?').endsWith(".xml") -> MimeTypes.APPLICATION_TTML
             else -> MimeTypes.TEXT_VTT
         }
     }
@@ -429,7 +442,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             builder.setSubtitleConfigurations(
                 subtitleOptions.map { sub ->
                     MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
-                        .setMimeType(subtitleMime(sub.url))
+                        .setMimeType(subtitleMime(sub))
                         .setLanguage(sub.languageCode ?: "und")
                         .setLabel(sub.label)
                         .build()
@@ -441,15 +454,22 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun applySavedSubtitleChoice(exo: ExoPlayer) {
         if (subtitleOptions.isEmpty()) return
-        // No saved choice (-1) means "user never picked": leave the text tracks enabled
-        // so the built-in dialog can pick one. Disabling here is what made subtitles
-        // look broken (dialog opened, nothing could ever be selected/shown).
-        if (selectedSubtitleIndex < 0) return
-        val chosen = subtitleOptions.getOrNull(selectedSubtitleIndex) ?: return
         val params = exo.trackSelectionParameters.buildUpon()
-        params.setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false)
-        val lang = chosen.languageCode
-        if (!lang.isNullOrBlank()) params.setPreferredTextLanguages(lang)
+        val disabled = statePrefs.getBoolean("subtitleDisabled", false)
+        if (disabled || selectedSubtitleIndex < 0) {
+            // An explicit saved choice of -1/disabled means OFF; a missing pref means the
+            // user never picked, in which case leave TEXT enabled for the picker.
+            val everPicked = statePrefs.contains("subtitleLanguage") || statePrefs.contains("subtitleDisabled")
+            if (disabled || everPicked) {
+                params.setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true)
+                params.setPreferredTextLanguages()
+            }
+        } else {
+            val chosen = subtitleOptions.getOrNull(selectedSubtitleIndex)
+            params.setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false)
+            val lang = chosen?.languageCode
+            if (!lang.isNullOrBlank()) params.setPreferredTextLanguages(lang)
+        }
         exo.trackSelectionParameters = params.build()
     }
 
@@ -565,12 +585,40 @@ class VideoPlayerActivity : AppCompatActivity() {
             .setTitle("Subtitle")
             .setSingleChoiceItems(labels, checked) { dialog, which ->
                 selectedSubtitleIndex = which - 1
-                statePrefs.edit().putInt("subtitleIndex", selectedSubtitleIndex).apply()
+                val chosenLang = subtitleOptions.getOrNull(selectedSubtitleIndex)?.languageCode
+                statePrefs.edit()
+                    .putBoolean("subtitleDisabled", selectedSubtitleIndex < 0)
+                    .apply {
+                        if (chosenLang != null) putString("subtitleLanguage", chosenLang)
+                        else remove("subtitleLanguage")
+                    }
+                    .apply()
                 applySavedSubtitleChoice(exo)
                 dialog.dismiss()
             }
             .setNegativeButton("Batal", null)
             .show()
+    }
+
+    private fun showAudioPicker() {
+        val exo = player ?: return
+        val videoUrl = currentVideoUrl ?: return
+        if (audioOptions.size <= 1) return
+        val checked = audioOptions.indexOfFirst { it.url == currentAudioUrl }.coerceAtLeast(0)
+        showAudioLanguagePicker(exo, checked) {
+            val factory = ProgressiveMediaSource.Factory(dataSourceFactory)
+                .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(3))
+            pendingSeekMs = exo.currentPosition
+            seekApplied = false
+            val wasPlaying = exo.playWhenReady
+            currentAudioUrl = pickedAudio()?.url ?: return@showAudioLanguagePicker
+            exo.setMediaSource(buildSource(factory, videoUrl, currentAudioUrl))
+            exo.prepare()
+            exo.playWhenReady = wasPlaying
+            applySavedSubtitleChoice(exo)
+            binding.btnAudio.text = pickedAudio()
+                ?.let { audioLanguageLabel(it).take(18) } ?: "Audio"
+        }
     }
 
     private fun reportVideoFailure(reason: String) {
