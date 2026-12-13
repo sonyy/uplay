@@ -382,7 +382,7 @@ class ExoPlaybackService : Service() {
                     }
                     withContext(Dispatchers.Main) {
                         if (currentGen == playGeneration) {
-                            publishError("Gagal memutar audio: $msg")
+                            publishError(playbackErrorMessage(msg))
                             stopSelf()
                         }
                     }
@@ -391,8 +391,19 @@ class ExoPlaybackService : Service() {
             }
         }
 
-        publishError("Gagal memutar audio: $msg")
+        publishError(playbackErrorMessage(msg))
         stopSelf()
+    }
+
+    // Expected YouTube failures should read as guidance, not as a raw extractor stack message.
+    private fun playbackErrorMessage(msg: String): String = when {
+        msg.contains("Sign in to confirm", true) ->
+            "YouTube minta verifikasi (bukan bot). Coba lagi nanti."
+        msg.contains("UNPLAYABLE", true) || msg.contains("not available", true) ->
+            "Video tidak tersedia untuk akun/IP ini."
+        msg.contains("403", true) ->
+            "Stream kedaluwarsa. Coba putar lagi."
+        else -> "Gagal memutar audio: $msg"
     }
 
     private fun scheduleAdvance() {
@@ -554,6 +565,11 @@ class ExoPlaybackService : Service() {
             return
         }
 
+        if (!entry.localPath.isNullOrBlank()) {
+            // A stored path can point at a file this install can no longer read (scoped storage
+            // denies direct access after an update/reinstall -> EACCES). Drop it and stream.
+            runCatching { PlaylistStore.updateLocalPath(appCtx, entry.videoUrl, "") }
+        }
         val local = AudioCache.existing(appCtx, entry)
         startForegroundCompat(buildNotification(entry, loading = local == null, playing = false, pausedNow = false))
         publishState(isLoading = local == null, isPlaying = false, title = entry.title, videoUrl = entry.videoUrl)
@@ -623,7 +639,7 @@ class ExoPlaybackService : Service() {
                 if (t is CancellationException) throw t
                 if (currentGen == playGeneration) {
                     CrashLogger.log(appCtx, t, "resolve/stream")
-                    publishError("Gagal memuat audio: ${t.message ?: t.javaClass.simpleName}")
+                    publishError(playbackErrorMessage(t.message ?: t.javaClass.simpleName))
                     stopSelf()
                 }
                 return@launch

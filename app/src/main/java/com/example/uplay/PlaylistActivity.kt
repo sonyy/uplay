@@ -79,7 +79,9 @@ class PlaylistActivity : AppCompatActivity() {
             onPlayClick = { position -> onPlayPauseAt(position) },
             onRemoveClick = { position -> removeAt(position) },
             onAddToOtherClick = { position -> addItemToOtherPlaylist(position) },
-            onDownloadClick = { position -> showDownloadSheet(position) }
+            onDownloadClick = { position -> showDownloadSheet(position) },
+            onVideoClick = { position -> openVideoAt(position) },
+            canPlayVideo = { entry -> canPlayVideoEntry(entry) }
         )
         binding.recycler.layoutManager = LinearLayoutManager(this)
         binding.recycler.adapter = adapter
@@ -476,6 +478,14 @@ class PlaylistActivity : AppCompatActivity() {
         adapter.refreshPlaybackState()
     }
 
+    private fun canPlayVideoEntry(entry: PlaylistEntry): Boolean =
+        entry.videoUrl.startsWith("http") || isVideoEntry(entry)
+
+    private fun openVideoAt(position: Int) {
+        val entry = currentPlaylist().entries.getOrNull(position) ?: return
+        openVideo(entry)
+    }
+
     private fun isVideoEntry(entry: PlaylistEntry): Boolean {
         val mime = entry.localUri?.takeIf { it.isNotBlank() }
             ?.let { runCatching { contentResolver.getType(Uri.parse(it)) }.getOrNull() }
@@ -491,6 +501,7 @@ class PlaylistActivity : AppCompatActivity() {
             putExtra(VideoPlayerActivity.EXTRA_TITLE, entry.title)
             val localUri = entry.localUri?.takeIf { it.isNotBlank() }
             val localPath = entry.localPath?.takeIf { it.isNotBlank() }
+                ?.takeIf { java.io.File(it).let { f -> f.exists() && f.canRead() } }
             when {
                 localUri != null -> putExtra(VideoPlayerActivity.EXTRA_LOCAL_URI, localUri)
                 localPath != null -> putExtra(
@@ -535,7 +546,9 @@ class PlaylistAdapter(
     private val onPlayClick: (Int) -> Unit,
     private val onRemoveClick: (Int) -> Unit,
     private val onAddToOtherClick: (Int) -> Unit,
-    private val onDownloadClick: (Int) -> Unit
+    private val onDownloadClick: (Int) -> Unit,
+    private val onVideoClick: (Int) -> Unit,
+    private val canPlayVideo: (PlaylistEntry) -> Boolean
 ) : RecyclerView.Adapter<PlaylistAdapter.VH>() {
 
     private var items: List<PlaylistEntry> = emptyList()
@@ -624,6 +637,7 @@ class PlaylistAdapter(
         val tvUploader: TextView = view.findViewById(R.id.tvUploader)
         val progressBar: ProgressBar = view.findViewById(R.id.progressBar)
         val btnPlayPause: ImageButton = view.findViewById(R.id.btnPlayPause)
+        val btnVideo: ImageButton = view.findViewById(R.id.btnVideo)
         val btnDownload: ImageButton = view.findViewById(R.id.btnDownload)
         val btnAddToPlaylist: ImageButton = view.findViewById(R.id.btnAddToPlaylist)
         val btnRemove: ImageButton = view.findViewById(R.id.btnRemove)
@@ -663,6 +677,11 @@ class PlaylistAdapter(
         holder.btnPlayPause.setOnClickListener {
             val pos = holder.bindingAdapterPosition
             if (pos != RecyclerView.NO_POSITION) onPlayClick(pos)
+        }
+        holder.btnVideo.visibility = if (canPlayVideo(entry)) View.VISIBLE else View.GONE
+        holder.btnVideo.setOnClickListener {
+            val pos = holder.bindingAdapterPosition
+            if (pos != RecyclerView.NO_POSITION) onVideoClick(pos)
         }
         holder.btnDownload.setOnClickListener {
             val pos = holder.bindingAdapterPosition

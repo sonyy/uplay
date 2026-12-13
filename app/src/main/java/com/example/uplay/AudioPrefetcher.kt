@@ -57,8 +57,19 @@ object AudioPrefetcher {
     private fun isRobolectricPresent(): Boolean =
         runCatching { Class.forName("org.robolectric.Robolectric") }.isSuccess
 
+    // Local files (SAF imports, converted downloads) must never be sent to the YouTube
+    // extractor — a content:// or file path is not a resolvable page URL.
+    private fun isLocalEntry(entry: PlaylistEntry): Boolean {
+        val v = entry.videoUrl
+        if (v.startsWith("content://") || v.startsWith("file://")) return true
+        if (!entry.localUri.isNullOrBlank()) return true
+        val p = entry.localPath
+        return !p.isNullOrBlank() && java.io.File(p).let { it.exists() && it.canRead() }
+    }
+
     fun prefetch(context: Context, entry: PlaylistEntry) {
         if (entry.videoUrl.isBlank()) return
+        if (isLocalEntry(entry)) return
         val app = context.applicationContext
         if (!NetworkPolicy.shouldAutoDownload(enabled, NetworkPolicy.isUnmetered(app))) return
         if (AudioCache.isCached(app, entry)) return
@@ -102,6 +113,7 @@ object AudioPrefetcher {
     suspend fun ensureCached(context: Context, entry: PlaylistEntry, foreground: Boolean = false): File? {
         if (entry.videoUrl.isBlank()) return null
         val app = context.applicationContext
+        if (isLocalEntry(entry)) return AudioCache.existing(app, entry)
         AudioCache.existing(app, entry)?.let { return it }
         if (!enabled) return null
 
@@ -193,6 +205,7 @@ object AudioPrefetcher {
     // Returns existing cached streamUrl if present and trusted, otherwise resolves fresh.
     fun resolveUrlForStreaming(app: Context, entry: PlaylistEntry, forceRefresh: Boolean = false): String? {
         var e = PlaylistStore.entries(app).firstOrNull { it.videoUrl == entry.videoUrl } ?: entry
+        if (!e.videoUrl.startsWith("http")) return null
         val cachedUrl = e.streamUrl
         if (!forceRefresh && !cachedUrl.isNullOrBlank()) {
             val needsRefresh = e.trackType != null && e.trackType != "ORIGINAL"
