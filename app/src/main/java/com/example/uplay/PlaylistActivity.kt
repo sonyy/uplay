@@ -198,10 +198,24 @@ class PlaylistActivity : AppCompatActivity() {
             Toast.makeText(this, "Pilih playlist tujuan dulu", Toast.LENGTH_SHORT).show()
             return
         }
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-        }
-        importFolderLauncher?.launch(intent)
+        AlertDialog.Builder(this)
+            .setTitle("Import folder")
+            .setItems(arrayOf("Buat playlist baru", "Tambah ke playlist aktif")) { _, which ->
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                    addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                    )
+                }
+                if (which == 0) {
+                    createPlaylistFromFolderLauncher?.launch(intent)
+                } else {
+                    importFolderLauncher?.launch(intent)
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
     }
 
     private fun currentPlaylist(): NamedPlaylist {
