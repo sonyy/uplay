@@ -2,4 +2,5 @@
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
     <color name="bg">#101114</color>
+    <color name="icon_bg">#FF000000</color>
 </resources>
