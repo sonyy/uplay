@@ -39,6 +39,17 @@ class PlayerPanelView @JvmOverloads constructor(
         durationView = findViewById(R.id.tvPlayerDuration)
         playPauseButton = findViewById(R.id.btnPlayerPlayPause)
         setupControls()
+        // Tapping the panel body (not a control) opens the playlist that is currently playing.
+        setOnClickListener {
+            if (context is PlaylistActivity) return@setOnClickListener
+            if (PlaybackStateHolder.state.value.videoUrl == null) return@setOnClickListener
+            context.startActivity(
+                android.content.Intent(context, PlaylistActivity::class.java).putExtra(
+                    PlaylistActivity.EXTRA_PLAYLIST_ID,
+                    PlaylistStore.activePlaylistId(context)
+                )
+            )
+        }
     }
 
     fun bind(st: PlaybackUiState) {

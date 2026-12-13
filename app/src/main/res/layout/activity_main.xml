@@ -11,8 +11,8 @@
         android:layout_height="wrap_content"
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
-        android:paddingTop="12dp"
-        android:paddingBottom="12dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
         android:orientation="vertical"
         android:background="#000000">
 
@@ -32,6 +32,26 @@
                 android:textStyle="bold" />
 
             <ImageButton
+                android:id="@+id/btnPlaylist"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_playlist"
+                android:scaleType="fitCenter"
+                android:padding="8dp"
+                android:contentDescription="Playlist" />
+
+            <ImageButton
+                android:id="@+id/btnDownloads"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_download"
+                android:scaleType="fitCenter"
+                android:padding="8dp"
+                android:contentDescription="Download" />
+
+            <ImageButton
                 android:id="@+id/btnSettingsQuick"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
@@ -47,7 +67,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:layout_marginTop="10dp">
+            android:layout_marginTop="6dp">
 
             <FrameLayout
                 android:layout_width="0dp"
@@ -96,29 +116,6 @@
                 app:tint="#E3E3E3" />
         </LinearLayout>
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginTop="8dp">
-
-            <Button
-                android:id="@+id/btnPlaylist"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_weight="1"
-                android:text="Playlist"
-                android:textSize="12sp" />
-
-            <Button
-                android:id="@+id/btnDownloads"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_weight="1"
-                android:layout_marginStart="8dp"
-                android:text="Download"
-                android:textSize="12sp" />
-        </LinearLayout>
     </LinearLayout>
 
     <ProgressBar
@@ -149,7 +146,10 @@
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
                     android:layout_weight="1"
-                    android:padding="8dp"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingBottom="8dp"
                     android:clipToPadding="false" />
 
                 <Button

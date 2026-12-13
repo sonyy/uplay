@@ -25,6 +25,8 @@ import com.example.uplay.download.DownloadService
 import com.example.uplay.download.DownloadState
 import com.example.uplay.download.HistoryStore
 import com.example.uplay.extractor.Extractor
+import com.example.uplay.extractor.SearchResultBundle
+import com.example.uplay.extractor.YoutubeLinks
 import com.example.uplay.extractor.VideoItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -216,6 +218,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onPlayVideo(item: VideoItem) {
+        // Video plays from search results should land in the main playlist too,
+        // exactly like the audio path does.
+        PlaylistStore.addOrReplace(
+            this,
+            PlaylistEntry(videoUrl = item.url, title = item.name, uploader = item.uploaderName)
+        )
         AudioStreamPlayerFacade.yieldToVideo(this)
         startActivity(Intent(this, VideoPlayerActivity::class.java).apply {
             putExtra(VideoPlayerActivity.EXTRA_PAGE_URL, item.url)
@@ -292,7 +300,13 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    Extractor.search(currentQuery, if (reset) null else nextPage)
+                    val watchUrl = if (reset) YoutubeLinks.watchUrl(currentQuery) else null
+                    if (watchUrl != null) {
+                        // A pasted video link is a lookup, not a keyword search: show that one video.
+                        SearchResultBundle(listOf(Extractor.resolveVideo(watchUrl)), null, null)
+                    } else {
+                        Extractor.search(currentQuery, if (reset) null else nextPage)
+                    }
                 }
                 if (reset) items.clear()
                 val start = items.size
