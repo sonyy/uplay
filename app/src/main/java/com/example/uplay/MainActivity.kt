@@ -268,7 +268,7 @@ class MainActivity : AppCompatActivity() {
     // plain entry; video-only uploads (no audio track anywhere) stay video pointers.
     private fun resolveAudioPointer(entry: PlaylistEntry, onReady: (PlaylistEntry) -> Unit) {
         lifecycleScope.launch {
-            val enriched = withContext(Dispatchers.IO) { enrichedWithAudioPointer(entry) }
+            val enriched = enrichedWithAudioPointer(this@MainActivity, entry)
             onReady(enriched)
         }
     }
