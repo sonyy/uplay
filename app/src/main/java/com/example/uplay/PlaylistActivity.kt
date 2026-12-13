@@ -8,6 +8,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
+import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -16,6 +17,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -36,10 +39,51 @@ class PlaylistActivity : AppCompatActivity() {
     private lateinit var adapter: PlaylistAdapter
     private var selectedPlaylistId: String = PlaylistStore.MAIN_ID
     private var suppressSpinner = false
+    private var importFolderLauncher: ActivityResultLauncher<Intent>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         intent.getStringExtra(EXTRA_PLAYLIST_ID)?.takeIf { it.isNotBlank() }?.let { selectedPlaylistId = it }
+        val folderIntent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+        }
+        importFolderLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            if (result.resultCode == Activity.RESULT_OK) {
+                val treeUri = result.data?.data ?: return@registerForActivityResult
+                runCatching {
+                    contentResolver.takePersistableUriPermission(
+                        treeUri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    )
+                }
+                // Toolbar button (btnNewPlaylist) now calls importMediaInto active playlist
+                val targetPlaylist = selectedPlaylistId
+                if (targetPlaylist == PlaylistStore.MAIN_ID || targetPlaylist.isBlank()) {
+                    runOnUiThread {
+                        Toast.makeText(this@PlaylistActivity, "Pilih playlist tujuan dulu", Toast.LENGTH_SHORT).show()
+                    }
+                    return@registerForActivityResult
+                }
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val added = runCatching { LocalFolderImporter.importMediaInto(this@PlaylistActivity, treeUri, targetPlaylist) }
+                        .getOrDefault(0)
+                    withContext(Dispatchers.Main) {
+                        if (added > 0) {
+                            Toast.makeText(this@PlaylistActivity, "Ditambah ke playlist aktif: $added file", Toast.LENGTH_SHORT).show()
+                            render()
+                        } else {
+                            Toast.makeText(this@PlaylistActivity, "Tidak ada file audio/video baru di folder itu", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        }
         binding = ActivityPlaylistBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -82,7 +126,20 @@ class PlaylistActivity : AppCompatActivity() {
 
         binding.btnPlayAll.setOnClickListener { playAll() }
         binding.btnClearAll.setOnClickListener { confirmClearAll() }
-        binding.btnNewPlaylist.setOnClickListener { promptNewPlaylist() }
+        binding.btnNewPlaylist.setOnClickListener {
+    if (selectedPlaylistId == PlaylistStore.MAIN_ID || selectedPlaylistId.isBlank()) {
+        Toast.makeText(this, "Pilih playlist tujuan dulu", Toast.LENGTH_SHORT).show()
+        return@setOnClickListener
+    }
+    val treeIntent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+        addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+        )
+    }
+    importFolderLauncher?.launch(treeIntent)
+}
         binding.btnImportPlaylist.setOnClickListener { launchImportFolder() }
         binding.btnRenamePlaylist.setOnClickListener { promptRenamePlaylist() }
         binding.btnDeletePlaylist.setOnClickListener { confirmDeletePlaylist() }
@@ -121,13 +178,15 @@ class PlaylistActivity : AppCompatActivity() {
     }
 
     private fun launchImportFolder() {
+        val targetPlaylist = selectedPlaylistId
+        if (targetPlaylist == PlaylistStore.MAIN_ID || targetPlaylist.isBlank()) {
+            Toast.makeText(this, "Pilih playlist tujuan dulu (bukan Main)", Toast.LENGTH_SHORT).show()
+            return
+        }
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
-        runCatching { startActivityForResult(intent, REQ_IMPORT_FOLDER) }
-            .onFailure {
-                Toast.makeText(this, "Tidak bisa membuka pemilih folder", Toast.LENGTH_SHORT).show()
-            }
+        importFolderLauncher?.launch(intent)
     }
 
     private fun currentPlaylist(): NamedPlaylist {
@@ -241,13 +300,26 @@ class PlaylistActivity : AppCompatActivity() {
     }
 
     private fun promptNewPlaylist() {
-        val input = EditText(this)
-        input.hint = "Nama playlist"
+        val view = layoutInflater.inflate(R.layout.dialog_new_playlist, null)
+        val etName = view.findViewById<EditText>(R.id.etName)
+        val btnBrowse = view.findViewById<Button>(R.id.btnBrowse)
+
+        btnBrowse.setOnClickListener {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                )
+            }
+            importFolderLauncher?.launch(intent)
+        }
+
         AlertDialog.Builder(this)
             .setTitle("Playlist baru")
-            .setView(input)
+            .setView(view)
             .setPositiveButton("Simpan") { _, _ ->
-                val name = input.text?.toString()?.trim().orEmpty()
+                val name = etName.text?.toString()?.trim().orEmpty()
                 if (name.isBlank()) {
                     Toast.makeText(this, "Nama playlist kosong", Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
