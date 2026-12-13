@@ -55,7 +55,8 @@ data class NamedPlaylist(
     val name: String,
     val entries: List<PlaylistEntry>,
     val currentIndex: Int = -1,
-    val sourceUri: String? = null
+    val sourceUri: String? = null,
+    val sourceDocId: String? = null
 ) {
     // Kept here so merge math is unit-testable without Android/SAF.
     fun syncedEntries(fresh: List<PlaylistEntry>): List<PlaylistEntry> {
@@ -155,7 +156,8 @@ object PlaylistStore {
             name = obj.optString("name").ifBlank { MAIN_DEFAULT_NAME },
             entries = parseEntries(obj.optJSONArray("entries")),
             currentIndex = obj.optInt("currentIndex", -1),
-            sourceUri = obj.optString("sourceUri").takeIf { it.isNotBlank() && it != "null" }
+            sourceUri = obj.optString("sourceUri").takeIf { it.isNotBlank() && it != "null" },
+            sourceDocId = obj.optString("sourceDocId").takeIf { it.isNotBlank() && it != "null" }
         )
     }
 
@@ -201,6 +203,7 @@ object PlaylistStore {
                 put("entries", JSONArray().also { arr -> p.entries.forEach { arr.put(it.toJson()) } })
                 put("currentIndex", p.currentIndex.coerceIn(-1, p.entries.lastIndex))
                 p.sourceUri?.let { put("sourceUri", it) }
+                p.sourceDocId?.let { put("sourceDocId", it) }
             })
         }
         val safeActive = when {
@@ -459,13 +462,19 @@ object PlaylistStore {
         created
     }
 
-    fun createLinkedPlaylist(context: Context, name: String, sourceUri: String): NamedPlaylist = synchronized(lock) {
+    fun createLinkedPlaylist(
+        context: Context,
+        name: String,
+        sourceUri: String,
+        sourceDocId: String? = null
+    ): NamedPlaylist = synchronized(lock) {
         val (main, current, others) = loadLocked(context)
         val created = NamedPlaylist(
             UUID.randomUUID().toString(),
             name.ifBlank { "Playlist" },
             emptyList(),
-            sourceUri = sourceUri
+            sourceUri = sourceUri,
+            sourceDocId = sourceDocId
         )
         others.add(created)
         persist(context, main, current, others)
@@ -479,6 +488,20 @@ object PlaylistStore {
         val newIndex = entries.indexOfFirst { it.videoUrl == others[idx].entries.getOrNull(others[idx].currentIndex)?.videoUrl }
             .takeIf { it >= 0 } ?: others[idx].currentIndex.coerceIn(-1, entries.lastIndex)
         others[idx] = others[idx].copy(entries = entries, currentIndex = newIndex)
+        persist(context, main, current, others)
+        true
+    }
+
+    fun relinkSource(
+        context: Context,
+        playlistId: String,
+        sourceUri: String,
+        sourceDocId: String?
+    ): Boolean = synchronized(lock) {
+        val (main, current, others) = loadLocked(context)
+        val idx = others.indexOfFirst { it.id == playlistId }
+        if (idx < 0) return@synchronized false
+        others[idx] = others[idx].copy(sourceUri = sourceUri, sourceDocId = sourceDocId)
         persist(context, main, current, others)
         true
     }

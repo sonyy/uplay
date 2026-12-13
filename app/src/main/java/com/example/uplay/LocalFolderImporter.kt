@@ -45,8 +45,8 @@ object LocalFolderImporter {
 
     // Import whole tree: one playlist for root files + one playlist per subfolder.
     // Playlists remember their source folder URI so they can be re-synced (#17).
-    // URI subfolder dibangun sebagai tree URI dari root: URI dokumen anak yang
-    // disimpan apa adanya bikin rescan (#17) membaca volume, bukan subfolder itu.
+    // Sumber selalu tree URI root yang punya grant persisten; subfolder disimpan
+    // sebagai tree URI root + document id anak, bukan tree URI anak yang tak bergrant.
     fun importTree(context: Context, treeUri: Uri): Int {
         val root = DocumentFile.fromTreeUri(context, treeUri) ?: return 0
         var count = 0
@@ -70,11 +70,12 @@ object LocalFolderImporter {
         for ((idx, folder) in subPlaylists.withIndex()) {
             val entries = groups.children.getOrNull(idx).orEmpty()
             if (entries.isEmpty()) continue
-            val childTreeUri = childTreeUri(context, root.uri, folder.first.uri)
+            val childDocId = runCatching { DocumentsContract.getDocumentId(folder.first.uri) }.getOrNull()
             val created = PlaylistStore.createLinkedPlaylist(
                 context,
                 folder.first.name ?: "Folder",
-                childTreeUri?.toString() ?: folder.first.uri.toString()
+                root.uri.toString(),
+                childDocId
             )
             PlaylistStore.addManyToPlaylist(context, created.id, entries)
             count += entries.size
@@ -82,32 +83,49 @@ object LocalFolderImporter {
         return count
     }
 
-    // URI dokumen anak → tree URI yang menunjuk subfolder yang sama:
-    // DocumentsContract.buildTreeDocumentUri(authority, documentId).
-    private fun childTreeUri(context: Context, rootTreeUri: Uri, childUri: Uri): Uri? {
-        val authority = rootTreeUri.authority ?: return null
-        val childDocId = runCatching { DocumentsContract.getDocumentId(childUri) }.getOrNull() ?: return null
-        return runCatching { DocumentsContract.buildTreeDocumentUri(authority, childDocId) }.getOrNull()
+    // null = folder tidak terbaca (bukan tree URI, grant hilang, provider error).
+    // Beda dengan list kosong yang berarti folder memang kosong — pemanggil wajib
+    // membedakan keduanya supaya sync tidak menghapus isi playlist saat grant rusak.
+    fun rescanFolder(context: Context, treeUri: Uri, docId: String? = null): List<PlaylistEntry>? {
+        if (!isTreeUri(treeUri)) return null
+        val id = docId?.takeIf { it.isNotBlank() }
+            ?: runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
+            ?: return null
+        val childrenUri = runCatching {
+            DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, id)
+        }.getOrNull() ?: return null
+        return runCatching {
+            val out = ArrayList<PlaylistEntry>()
+            val projection = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+            )
+            val cursor = context.contentResolver.query(childrenUri, projection, null, null, null)
+                ?: return null
+            cursor.use { c ->
+                while (c.moveToNext()) {
+                    val childId = c.getString(0) ?: continue
+                    val name = c.getString(1) ?: continue
+                    if (c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) continue
+                    if (!isMediaFile(name)) continue
+                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId).toString()
+                    out.add(
+                        PlaylistEntry(
+                            videoUrl = docUri,
+                            title = name.substringBeforeLast('.', name),
+                            uploader = "Folder lokal",
+                            formatSuffix = name.substringAfterLast('.', "").lowercase().ifBlank { null },
+                            localUri = docUri
+                        )
+                    )
+                }
+            }
+            out.sortedBy { it.title.lowercase() }
+        }.getOrNull()
     }
 
-    // URI dokumen (.../document/...) → tree URI setara. Menyelamatkan playlist lama
-    // yang sourceUri-nya terlanjur berupa URI dokumen anak.
-    private fun asTreeUri(uri: Uri): Uri {
-        val authority = uri.authority ?: return uri
-        if (uri.path?.contains("/document/") != true) return uri
-        val docId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return uri
-        return runCatching { DocumentsContract.buildTreeDocumentUri(authority, docId) }.getOrDefault(uri)
-    }
-
-    // Rescan satu folder sumber; hasil merge ditulis menggantikan isi playlist.
-    fun rescanFolder(context: Context, folderUri: Uri): List<PlaylistEntry> {
-        val folder = DocumentFile.fromTreeUri(context, asTreeUri(folderUri)) ?: return emptyList()
-        // Hanya file langsung: subfolder tidak pernah ikut masuk playlist induknya.
-        return folder.listFiles()
-            .filter { it.isFile }
-            .mapNotNull { entryForFile(it) }
-            .sortedBy { it.title.lowercase() }
-    }
+    private fun isTreeUri(uri: Uri): Boolean = uri.pathSegments.contains("tree")
 
     // Sinkronkan semua playlist ber-sourceUri: file hilang → hilang dari playlist,
     // file baru → muncul. Dipanggil di onResume/onStart PlaylistActivity.
@@ -118,12 +136,53 @@ object LocalFolderImporter {
         for (playlist in PlaylistStore.playlists(context)) {
             val src = playlist.sourceUri?.takeIf { it.isNotBlank() } ?: continue
             val uri = runCatching { Uri.parse(src) }.getOrNull() ?: continue
-            val fresh = runCatching { rescanFolder(context, uri) }.getOrDefault(emptyList())
+            var healedLink: Triple<Uri, String, List<PlaylistEntry>>? = null
+            var fresh = rescanFolder(context, uri, playlist.sourceDocId)
+            if (fresh == null) {
+                healedLink = relinkSource(context, playlist) ?: continue
+                fresh = healedLink.third
+            }
+            val existing = playlist.entries.map { it.videoUrl }
+            if (!shouldReplaceEntries(existing, fresh.map { it.videoUrl })) {
+                healedLink?.let { PlaylistStore.relinkSource(context, playlist.id, it.first.toString(), it.second) }
+                continue
+            }
             val merged = playlist.syncedEntries(fresh)
-            if (merged.map { it.videoUrl } == playlist.entries.map { it.videoUrl }) continue
-            if (PlaylistStore.replaceEntries(context, playlist.id, merged)) changed++
+            if (PlaylistStore.replaceEntries(context, playlist.id, merged)) {
+                healedLink?.let { PlaylistStore.relinkSource(context, playlist.id, it.first.toString(), it.second) }
+                changed++
+            }
         }
         return changed
+    }
+
+    // Tautan lama (#17) menyimpan document id tanpa tree root yang bergrant.
+    // Document id-nya exact, jadi cukup cari root bergrant yang authority-nya sama
+    // dan memuat id itu — tanpa heuristik nama folder.
+    private fun relinkSource(
+        context: Context,
+        playlist: NamedPlaylist
+    ): Triple<Uri, String, List<PlaylistEntry>>? {
+        if (playlist.id == PlaylistStore.MAIN_ID) return null
+        val src = playlist.sourceUri ?: return null
+        val parsed = runCatching { Uri.parse(src) }.getOrNull() ?: return null
+        val docId = runCatching {
+            if (isTreeUri(parsed)) DocumentsContract.getTreeDocumentId(parsed)
+            else DocumentsContract.getDocumentId(parsed)
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: return null
+        val authority = parsed.authority ?: return null
+        val root = context.contentResolver.persistedUriPermissions
+            .filter { it.isReadPermission }
+            .map { it.uri }
+            .firstOrNull { granted ->
+                granted.authority == authority &&
+                    docIdBelongsToRoot(
+                        runCatching { DocumentsContract.getTreeDocumentId(granted) }.getOrNull(),
+                        docId
+                    )
+            } ?: return null
+        val fresh = rescanFolder(context, root, docId) ?: return null
+        return Triple(root, docId, fresh)
     }
 
     // Import semua file audio/video (1 level) ke playlist target — tanpa buat playlist baru.
