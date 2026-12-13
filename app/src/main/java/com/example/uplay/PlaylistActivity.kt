@@ -58,9 +58,9 @@ class PlaylistActivity : AppCompatActivity() {
                 }
                 lifecycleScope.launch(Dispatchers.IO) {
                     val targetPlaylist = selectedPlaylistId
-                    if (targetPlaylist == PlaylistStore.MAIN_ID || targetPlaylist.isBlank()) {
+                    if (targetPlaylist.isBlank()) {
                         runOnUiThread {
-                            Toast.makeText(this@PlaylistActivity, "Pilih playlist tujuan dulu (bukan Main)", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this@PlaylistActivity, "Pilih playlist tujuan dulu", Toast.LENGTH_SHORT).show()
                         }
                         return@launch
                     }
@@ -147,8 +147,8 @@ class PlaylistActivity : AppCompatActivity() {
         binding.btnNewPlaylist.setOnClickListener { promptNewPlaylist() }
         binding.btnImportPlaylist.setOnClickListener {
             val targetPlaylist = selectedPlaylistId
-            if (targetPlaylist == PlaylistStore.MAIN_ID || targetPlaylist.isBlank()) {
-                Toast.makeText(this, "Pilih playlist tujuan dulu (bukan Main)", Toast.LENGTH_SHORT).show()
+            if (targetPlaylist.isBlank()) {
+                Toast.makeText(this, "Pilih playlist tujuan dulu", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             val treeIntent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
@@ -194,8 +194,8 @@ class PlaylistActivity : AppCompatActivity() {
 
     private fun launchImportFolder() {
         val targetPlaylist = selectedPlaylistId
-        if (targetPlaylist == PlaylistStore.MAIN_ID || targetPlaylist.isBlank()) {
-            Toast.makeText(this, "Pilih playlist tujuan dulu (bukan Main)", Toast.LENGTH_SHORT).show()
+        if (targetPlaylist.isBlank()) {
+            Toast.makeText(this, "Pilih playlist tujuan dulu", Toast.LENGTH_SHORT).show()
             return
         }
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
@@ -315,26 +315,13 @@ class PlaylistActivity : AppCompatActivity() {
     }
 
     private fun promptNewPlaylist() {
-        val view = layoutInflater.inflate(R.layout.dialog_new_playlist, null)
-        val etName = view.findViewById<EditText>(R.id.etName)
-        val btnBrowse = view.findViewById<Button>(R.id.btnBrowse)
-
-        btnBrowse.setOnClickListener {
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                addFlags(
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-                )
-            }
-            createPlaylistFromFolderLauncher?.launch(intent)
-        }
-
+        val input = EditText(this)
+        input.hint = "Nama playlist"
         AlertDialog.Builder(this)
             .setTitle("Playlist baru")
-            .setView(view)
+            .setView(input)
             .setPositiveButton("Simpan") { _, _ ->
-                val name = etName.text?.toString()?.trim().orEmpty()
+                val name = input.text?.toString()?.trim().orEmpty()
                 if (name.isBlank()) {
                     Toast.makeText(this, "Nama playlist kosong", Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
