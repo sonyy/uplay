@@ -2,12 +2,22 @@ package com.example.uplay
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
 
 // SAF folder import (#6): picked folder -> one playlist of pointer entries
 // (content URIs, no copy/convert); each immediate subfolder -> its own playlist.
 // ponytail: one level deep only — nested subfolders of subfolders are not recursed.
+// Komposisi folder hasil importTree: parent hanya file langsungnya,
+// tiap anak hanya file langsungnya (tanpa bocor antarfolder).
+data class DirectChildren(val parent: List<PlaylistEntry>, val children: List<List<PlaylistEntry>>)
+
+fun partitionDirectChildren(
+    parent: List<PlaylistEntry>,
+    children: List<List<PlaylistEntry>>
+): DirectChildren = DirectChildren(parent, children)
+
 object LocalFolderImporter {
 
     private val AUDIO_EXT = setOf("mp3", "m4a", "aac", "ogg", "opus", "wav", "flac", "webm")
@@ -35,6 +45,8 @@ object LocalFolderImporter {
 
     // Import whole tree: one playlist for root files + one playlist per subfolder.
     // Playlists remember their source folder URI so they can be re-synced (#17).
+    // URI subfolder dibangun sebagai tree URI dari root: URI dokumen anak yang
+    // disimpan apa adanya bikin rescan (#17) membaca volume, bukan subfolder itu.
     fun importTree(context: Context, treeUri: Uri): Int {
         val root = DocumentFile.fromTreeUri(context, treeUri) ?: return 0
         var count = 0
@@ -48,24 +60,51 @@ object LocalFolderImporter {
                 entryForFile(child)?.let { rootEntries.add(it) }
             }
         }
-        if (rootEntries.isNotEmpty()) {
-            val sorted = rootEntries.sortedBy { it.title.lowercase() }
+        val groups = partitionDirectChildren(rootEntries, subPlaylists.map { it.second })
+        if (groups.parent.isNotEmpty()) {
+            val sorted = groups.parent.sortedBy { it.title.lowercase() }
             val created = PlaylistStore.createLinkedPlaylist(context, root.name ?: "Folder lokal", root.uri.toString())
             PlaylistStore.addManyToPlaylist(context, created.id, sorted)
             count += sorted.size
         }
-        for ((folder, entries) in subPlaylists) {
-            val created = PlaylistStore.createLinkedPlaylist(context, folder.name ?: "Folder", folder.uri.toString())
+        for ((idx, folder) in subPlaylists.withIndex()) {
+            val entries = groups.children.getOrNull(idx).orEmpty()
+            if (entries.isEmpty()) continue
+            val childTreeUri = childTreeUri(context, root.uri, folder.first.uri)
+            val created = PlaylistStore.createLinkedPlaylist(
+                context,
+                folder.first.name ?: "Folder",
+                childTreeUri?.toString() ?: folder.first.uri.toString()
+            )
             PlaylistStore.addManyToPlaylist(context, created.id, entries)
             count += entries.size
         }
         return count
     }
 
+    // URI dokumen anak → tree URI yang menunjuk subfolder yang sama:
+    // DocumentsContract.buildTreeDocumentUri(authority, documentId).
+    private fun childTreeUri(context: Context, rootTreeUri: Uri, childUri: Uri): Uri? {
+        val authority = rootTreeUri.authority ?: return null
+        val childDocId = runCatching { DocumentsContract.getDocumentId(childUri) }.getOrNull() ?: return null
+        return runCatching { DocumentsContract.buildTreeDocumentUri(authority, childDocId) }.getOrNull()
+    }
+
+    // URI dokumen (.../document/...) → tree URI setara. Menyelamatkan playlist lama
+    // yang sourceUri-nya terlanjur berupa URI dokumen anak.
+    private fun asTreeUri(uri: Uri): Uri {
+        val authority = uri.authority ?: return uri
+        if (uri.path?.contains("/document/") != true) return uri
+        val docId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return uri
+        return runCatching { DocumentsContract.buildTreeDocumentUri(authority, docId) }.getOrDefault(uri)
+    }
+
     // Rescan satu folder sumber; hasil merge ditulis menggantikan isi playlist.
     fun rescanFolder(context: Context, folderUri: Uri): List<PlaylistEntry> {
-        val folder = DocumentFile.fromTreeUri(context, folderUri) ?: return emptyList()
+        val folder = DocumentFile.fromTreeUri(context, asTreeUri(folderUri)) ?: return emptyList()
+        // Hanya file langsung: subfolder tidak pernah ikut masuk playlist induknya.
         return folder.listFiles()
+            .filter { it.isFile }
             .mapNotNull { entryForFile(it) }
             .sortedBy { it.title.lowercase() }
     }
