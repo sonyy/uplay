@@ -12,6 +12,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
@@ -41,6 +42,7 @@ class PlaylistActivity : AppCompatActivity() {
     private var suppressSpinner = false
     private var importFolderLauncher: ActivityResultLauncher<Intent>? = null
     private var createPlaylistFromFolderLauncher: ActivityResultLauncher<Intent>? = null
+    private var importDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,31 +52,7 @@ class PlaylistActivity : AppCompatActivity() {
         ) { result ->
             if (result.resultCode == Activity.RESULT_OK) {
                 val treeUri = result.data?.data ?: return@registerForActivityResult
-                runCatching {
-                    contentResolver.takePersistableUriPermission(
-                        treeUri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                    )
-                }
-                lifecycleScope.launch(Dispatchers.IO) {
-                    val targetPlaylist = selectedPlaylistId
-                    if (targetPlaylist.isBlank()) {
-                        runOnUiThread {
-                            Toast.makeText(this@PlaylistActivity, "Pilih playlist tujuan dulu", Toast.LENGTH_SHORT).show()
-                        }
-                        return@launch
-                    }
-                    val added = runCatching { LocalFolderImporter.importMediaInto(this@PlaylistActivity, treeUri, targetPlaylist) }
-                        .getOrDefault(0)
-                    withContext(Dispatchers.Main) {
-                        if (added > 0) {
-                            Toast.makeText(this@PlaylistActivity, "Ditambah ke playlist aktif: $added file", Toast.LENGTH_SHORT).show()
-                            render()
-                        } else {
-                            Toast.makeText(this@PlaylistActivity, "Tidak ada file audio/video baru di folder itu", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
+                startFolderImport(treeUri, createPlaylists = false)
             }
         }
         createPlaylistFromFolderLauncher = registerForActivityResult(
@@ -82,24 +60,7 @@ class PlaylistActivity : AppCompatActivity() {
         ) { result ->
             if (result.resultCode == Activity.RESULT_OK) {
                 val treeUri = result.data?.data ?: return@registerForActivityResult
-                runCatching {
-                    contentResolver.takePersistableUriPermission(
-                        treeUri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                    )
-                }
-                lifecycleScope.launch(Dispatchers.IO) {
-                    val imported = runCatching { LocalFolderImporter.importTree(this@PlaylistActivity, treeUri) }
-                        .getOrDefault(0)
-                    withContext(Dispatchers.Main) {
-                        if (imported > 0) {
-                            Toast.makeText(this@PlaylistActivity, "Playlist baru dibuat: $imported file", Toast.LENGTH_SHORT).show()
-                            render()
-                        } else {
-                            Toast.makeText(this@PlaylistActivity, "Tidak ada file audio/video di folder itu", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
+                startFolderImport(treeUri, createPlaylists = true)
             }
         }
         binding = ActivityPlaylistBinding.inflate(layoutInflater)
@@ -168,21 +129,75 @@ class PlaylistActivity : AppCompatActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQ_IMPORT_FOLDER || resultCode != Activity.RESULT_OK) return
         val treeUri = data?.data ?: return
+        startFolderImport(treeUri, createPlaylists = true)
+    }
+
+    override fun onDestroy() {
+        importDialog?.dismiss()
+        importDialog = null
+        super.onDestroy()
+    }
+
+    private fun startFolderImport(treeUri: Uri, createPlaylists: Boolean) {
+        val targetPlaylist = selectedPlaylistId
+        if (!createPlaylists && targetPlaylist.isBlank()) {
+            Toast.makeText(this, "Pilih playlist tujuan dulu", Toast.LENGTH_SHORT).show()
+            return
+        }
         runCatching {
             contentResolver.takePersistableUriPermission(
                 treeUri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             )
         }
+        val label = TextView(this).apply {
+            text = if (createPlaylists) "Menyiapkan import…" else "Menambahkan file…"
+            setPadding(0, 0, 0, 24)
+        }
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(64, 48, 64, 8)
+            addView(label)
+            addView(bar)
+        }
+        importDialog?.dismiss()
+        importDialog = AlertDialog.Builder(this)
+            .setTitle(if (createPlaylists) "Import folder" else "Tambah ke playlist")
+            .setView(box)
+            .setCancelable(false)
+            .show()
         lifecycleScope.launch(Dispatchers.IO) {
-            val imported = runCatching { LocalFolderImporter.importTree(this@PlaylistActivity, treeUri) }
-                .getOrDefault(0)
+            val count = runCatching {
+                if (createPlaylists) {
+                    LocalFolderImporter.importTree(this@PlaylistActivity, treeUri) { done, total ->
+                        runOnUiThread {
+                            if (total > 0) {
+                                bar.isIndeterminate = false
+                                bar.max = total
+                                bar.progress = done
+                                label.text = "Memindai folder $done dari $total…"
+                            }
+                        }
+                    }
+                } else {
+                    LocalFolderImporter.importMediaInto(this@PlaylistActivity, treeUri, targetPlaylist)
+                }
+            }.getOrDefault(0)
             withContext(Dispatchers.Main) {
-                if (imported > 0) {
-                    Toast.makeText(this@PlaylistActivity, "Import selesai: $imported file", Toast.LENGTH_SHORT).show()
+                importDialog?.dismiss()
+                importDialog = null
+                if (count > 0) {
+                    Toast.makeText(
+                        this@PlaylistActivity,
+                        if (createPlaylists) "Playlist baru dibuat: $count file" else "Ditambah ke playlist aktif: $count file",
+                        Toast.LENGTH_SHORT
+                    ).show()
                     render()
                 } else {
-                    Toast.makeText(this@PlaylistActivity, "Tidak ada file audio/video di folder itu", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@PlaylistActivity, "Tidak ada file audio/video baru ditemukan", Toast.LENGTH_SHORT).show()
                 }
             }
         }
