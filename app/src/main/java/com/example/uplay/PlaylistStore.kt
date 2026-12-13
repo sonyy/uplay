@@ -54,8 +54,18 @@ data class NamedPlaylist(
     val id: String,
     val name: String,
     val entries: List<PlaylistEntry>,
-    val currentIndex: Int = -1
-)
+    val currentIndex: Int = -1,
+    val sourceUri: String? = null
+) {
+    // Kept here so merge math is unit-testable without Android/SAF.
+    fun syncedEntries(fresh: List<PlaylistEntry>): List<PlaylistEntry> {
+        val byUrl = fresh.associateBy { it.videoUrl }
+        val oldUrls = entries.map { it.videoUrl }.toSet()
+        val kept = entries.mapNotNull { e -> byUrl[e.videoUrl] }
+        val added = fresh.filter { it.videoUrl !in oldUrls }
+        return kept + added.sortedBy { it.title.lowercase() }
+    }
+}
 
 // Playback queue = one active playlist (main by default). Custom lists are playable
 // in place: next/prev walk the active list, and playing a custom item never copies
@@ -144,7 +154,8 @@ object PlaylistStore {
             id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
             name = obj.optString("name").ifBlank { MAIN_DEFAULT_NAME },
             entries = parseEntries(obj.optJSONArray("entries")),
-            currentIndex = obj.optInt("currentIndex", -1)
+            currentIndex = obj.optInt("currentIndex", -1),
+            sourceUri = obj.optString("sourceUri").takeIf { it.isNotBlank() && it != "null" }
         )
     }
 
@@ -189,6 +200,7 @@ object PlaylistStore {
                 put("name", p.name)
                 put("entries", JSONArray().also { arr -> p.entries.forEach { arr.put(it.toJson()) } })
                 put("currentIndex", p.currentIndex.coerceIn(-1, p.entries.lastIndex))
+                p.sourceUri?.let { put("sourceUri", it) }
             })
         }
         val safeActive = when {
@@ -445,6 +457,30 @@ object PlaylistStore {
         others.add(created)
         persist(context, main, current, others)
         created
+    }
+
+    fun createLinkedPlaylist(context: Context, name: String, sourceUri: String): NamedPlaylist = synchronized(lock) {
+        val (main, current, others) = loadLocked(context)
+        val created = NamedPlaylist(
+            UUID.randomUUID().toString(),
+            name.ifBlank { "Playlist" },
+            emptyList(),
+            sourceUri = sourceUri
+        )
+        others.add(created)
+        persist(context, main, current, others)
+        created
+    }
+
+    fun replaceEntries(context: Context, playlistId: String, entries: List<PlaylistEntry>): Boolean = synchronized(lock) {
+        val (main, current, others) = loadLocked(context)
+        val idx = others.indexOfFirst { it.id == playlistId }
+        if (idx < 0) return@synchronized false
+        val newIndex = entries.indexOfFirst { it.videoUrl == others[idx].entries.getOrNull(others[idx].currentIndex)?.videoUrl }
+            .takeIf { it >= 0 } ?: others[idx].currentIndex.coerceIn(-1, entries.lastIndex)
+        others[idx] = others[idx].copy(entries = entries, currentIndex = newIndex)
+        persist(context, main, current, others)
+        true
     }
 
     fun renamePlaylist(context: Context, playlistId: String, newName: String): Boolean = synchronized(lock) {

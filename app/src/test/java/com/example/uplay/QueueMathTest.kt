@@ -29,4 +29,24 @@ class QueueMathTest {
         assertEquals(0, queueNextIndex(0, 1))
         assertEquals(0, queuePrevIndex(0, 1))
     }
+
+    @Test fun syncedPlaylistDropsDeletedAndKeepsOrder() {
+        val old = NamedPlaylist(
+            id = "p1", name = "Folder",
+            entries = listOf(
+                PlaylistEntry("u://a", "A", "x"),
+                PlaylistEntry("u://b", "B", "x"),
+                PlaylistEntry("u://c", "C", "x")
+            ),
+            currentIndex = 1
+        )
+        val fresh = listOf(
+            PlaylistEntry("u://c", "C", "x"),
+            PlaylistEntry("u://d", "D", "x"),
+            PlaylistEntry("u://a", "A", "x")
+        )
+        val merged = old.syncedEntries(fresh)
+        // b deleted outside uplay → gone; a,c keep old order; d appended
+        assertEquals(listOf("u://a", "u://c", "u://d"), merged.map { it.videoUrl })
+    }
 }

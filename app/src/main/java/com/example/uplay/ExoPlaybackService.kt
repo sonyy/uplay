@@ -1,5 +1,8 @@
 package com.example.uplay
 
+import com.example.uplay.PlaylistActivity
+import com.example.uplay.PlaylistStore
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -809,9 +812,17 @@ class ExoPlaybackService : Service() {
     }
 
     private fun mainPendingIntent(): PendingIntent {
-        val intent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
-            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        } ?: Intent()
+        val activeId = PlaylistStore.activePlaylistId(this)
+        val intent: Intent = if (activeId != PlaylistStore.MAIN_ID && activeId.isNotBlank()) {
+            Intent(this, PlaylistActivity::class.java).apply {
+                putExtra(PlaylistActivity.EXTRA_PLAYLIST_ID, activeId)
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+        } else {
+            packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            } ?: Intent()
+        }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
         return PendingIntent.getActivity(this, 7001, intent, flags)
     }
