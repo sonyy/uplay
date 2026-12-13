@@ -49,4 +49,23 @@ class QueueMathTest {
         // b deleted outside uplay → gone; a,c keep old order; d appended
         assertEquals(listOf("u://a", "u://c", "u://d"), merged.map { it.videoUrl })
     }
+
+    @Test fun syncedPlaylistKeepsManuallyAddedNetworkEntries() {
+        // Folder playlist + a YouTube item added manually from search: the folder
+        // rescan knows nothing about it, but it must survive the sync.
+        val old = NamedPlaylist(
+            id = "p1", name = "Folder",
+            entries = listOf(
+                PlaylistEntry("content://a", "A", "x"),
+                PlaylistEntry("https://www.youtube.com/watch?v=abc", "Added from search", "x")
+            ),
+            currentIndex = 0
+        )
+        val fresh = listOf(PlaylistEntry("content://a", "A", "x"))
+        val merged = old.syncedEntries(fresh)
+        assertEquals(
+            listOf("content://a", "https://www.youtube.com/watch?v=abc"),
+            merged.map { it.videoUrl }
+        )
+    }
 }
