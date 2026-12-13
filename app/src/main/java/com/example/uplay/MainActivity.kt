@@ -414,7 +414,11 @@ class MainActivity : AppCompatActivity() {
         historyDropdownActive = true
         val rows = listOf(clearHistoryLabel) + history
         val adapterSug = object : ArrayAdapter<String>(this, android.R.layout.simple_dropdown_item_1line, rows) {
-            override fun getView(position: Int, convertView: android.view.View?, parent: android.view.ViewGroup): android.view.View {
+            // The dropdown popup renders through getDropDownView, NOT getView: overriding
+            // only getView left the Clear row (a LinearLayout) to the default TextView
+            // path, which crashes with "ArrayAdapter requires the resource ID to be a
+            // TextView" the moment the history dropdown opens.
+            override fun getDropDownView(position: Int, convertView: android.view.View?, parent: android.view.ViewGroup): android.view.View {
                 if (position == 0) {
                     val row = layoutInflater.inflate(R.layout.item_clear_history, parent, false)
                     // Underline only the word itself, like a text link.
@@ -424,8 +428,11 @@ class MainActivity : AppCompatActivity() {
                     }
                     return row
                 }
-                return super.getView(position, convertView, parent)
+                return super.getDropDownView(position, convertView, parent)
             }
+
+            override fun getView(position: Int, convertView: android.view.View?, parent: android.view.ViewGroup): android.view.View =
+                getDropDownView(position, convertView, parent)
         }
         binding.etQuery.setAdapter(adapterSug)
         // adjustResize relayouts the window when the IME opens, which can dismiss the popup.
