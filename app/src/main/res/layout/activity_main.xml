@@ -46,10 +46,10 @@
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:src="@drawable/ic_download"
+                android:src="@drawable/ic_convert"
                 android:scaleType="fitCenter"
                 android:padding="8dp"
-                android:contentDescription="Download" />
+                android:contentDescription="Convert" />
 
             <ImageButton
                 android:id="@+id/btnSettingsQuick"

@@ -115,7 +115,7 @@ class MainActivity : AppCompatActivity() {
         binding.swipeRefresh.setOnRefreshListener {
             if (currentQuery.isNotBlank()) doSearch() else binding.swipeRefresh.isRefreshing = false
         }
-        binding.btnDownloads.setOnClickListener { showDownloadHistory() }
+        binding.btnDownloads.setOnClickListener { showDownloadHistory() } // opens Daftar Convert
         binding.btnPlaylist.setOnClickListener { startActivity(Intent(this, PlaylistActivity::class.java)) }
         binding.btnSettingsQuick.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         setupSuggestions()
