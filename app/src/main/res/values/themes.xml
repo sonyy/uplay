@@ -3,6 +3,7 @@
         <item name="android:statusBarColor">#000000</item>
         <item name="android:navigationBarColor">#000000</item>
         <item name="android:windowBackground">#000000</item>
+        <item name="fontFamily">@font/comic</item>
         <item name="colorSurface">#000000</item>
         <item name="colorSurfaceVariant">#000000</item>
         <item name="colorSurfaceContainer">#000000</item>
@@ -41,6 +42,7 @@
         <item name="android:textColorPrimary">#E3E3E3</item>
         <item name="android:textColorSecondary">#B3B3B3</item>
         <item name="android:textAppearance">?attr/textAppearanceBodyMedium</item>
+        <item name="fontFamily">@font/comic</item>
         <item name="android:listChoiceBackgroundIndicator">?attr/selectableItemBackgroundBorderless</item>
         <item name="materialButtonStyle">@style/Widget.Uplay.Button</item>
         <item name="android:buttonBarButtonStyle">@style/Widget.Uplay.DialogButton</item>
