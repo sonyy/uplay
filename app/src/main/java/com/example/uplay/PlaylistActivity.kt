@@ -200,7 +200,7 @@ class PlaylistActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Import folder")
-            .setItems(arrayOf("Buat playlist baru", "Tambah ke playlist aktif")) { _, which ->
+            .setItems(arrayOf("Buat playlist baru", "Tambah ke playlist aktif", "Import subfolder sebagai playlist terpisah")) { _, which ->
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
                     addFlags(
                         Intent.FLAG_GRANT_READ_URI_PERMISSION or
@@ -208,10 +208,10 @@ class PlaylistActivity : AppCompatActivity() {
                         Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
                     )
                 }
-                if (which == 0) {
-                    createPlaylistFromFolderLauncher?.launch(intent)
-                } else {
-                    importFolderLauncher?.launch(intent)
+                when (which) {
+                    0 -> createPlaylistFromFolderLauncher?.launch(intent)
+                    1 -> importFolderLauncher?.launch(intent)
+                    2 -> createPlaylistFromFolderLauncher?.launch(intent) // same as "Buat playlist baru" - subfolder jadi playlist terpisah
                 }
             }
             .setNegativeButton("Batal", null)
