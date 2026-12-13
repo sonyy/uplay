@@ -39,6 +39,7 @@ class PlaylistActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityPlaylistBinding
     private lateinit var adapter: PlaylistAdapter
+    private var draggingPlaylistItem = false
     private var selectedPlaylistId: String = PlaylistStore.MAIN_ID
     private var suppressSpinner = false
     private var importFolderLauncher: ActivityResultLauncher<Intent>? = null
@@ -90,7 +91,11 @@ class PlaylistActivity : AppCompatActivity() {
         ItemTouchHelper(PlaylistItemTouchHelper()).attachToRecyclerView(binding.recycler)
 
         lifecycleScope.launch {
-            PlaylistStore.playlistsFlow.collect { render() }
+            PlaylistStore.playlistsFlow.collect {
+                // A full render mid-drag (notifyDataSetChanged via submit) kills the drag;
+                // the touch helper already moved the row visually, store has it saved.
+                if (!draggingPlaylistItem) render()
+            }
         }
         lifecycleScope.launch {
             PlaylistStore.currentIndexFlow.collect { idx -> adapter.setCurrentIndex(idx) }
@@ -574,7 +579,7 @@ class PlaylistActivity : AppCompatActivity() {
             val to = target.bindingAdapterPosition
             if (from == RecyclerView.NO_POSITION || to == RecyclerView.NO_POSITION) return false
             PlaylistStore.moveInPlaylist(this@PlaylistActivity, selectedPlaylistId, from, to)
-            adapter.notifyItemMoved(from, to)
+            adapter.moveItem(from, to)
             return true
         }
 
@@ -610,6 +615,16 @@ class PlaylistActivity : AppCompatActivity() {
             icon.draw(c)
         }
 
+        override fun onSelectedChanged(viewHolder: RecyclerView.ViewHolder?, actionState: Int) {
+            if (actionState == ItemTouchHelper.ACTION_STATE_DRAG) {
+                draggingPlaylistItem = true
+            } else if (actionState == ItemTouchHelper.ACTION_STATE_IDLE && draggingPlaylistItem) {
+                draggingPlaylistItem = false
+                render()
+            }
+            super.onSelectedChanged(viewHolder, actionState)
+        }
+
         override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
             val pos = viewHolder.bindingAdapterPosition
             if (pos == RecyclerView.NO_POSITION) {
@@ -618,6 +633,10 @@ class PlaylistActivity : AppCompatActivity() {
             }
             removeAt(pos)
         }
+
+        override fun getSwipeThreshold(viewHolder: RecyclerView.ViewHolder): Float = 0.35f
+
+        override fun getSwipeEscapeVelocity(velocity: Float): Float = 0.35f
 
         override fun isLongPressDragEnabled(): Boolean = true
         override fun isItemViewSwipeEnabled(): Boolean = true
@@ -705,6 +724,17 @@ class PlaylistAdapter(
         lastPlaybackFlags = flags
         if (!needsRefresh) return
         notify.forEach { if (it in items.indices) notifyItemChanged(it) }
+    }
+
+    /** One drag step: move the item in our own list too, so the next step's
+     *  positions stay truthful (notifyItemMoved alone desyncs us from the store). */
+    fun moveItem(from: Int, to: Int) {
+        if (from !in items.indices || to !in items.indices || from == to) return
+        val list = items.toMutableList()
+        val item = list.removeAt(from)
+        list.add(to, item)
+        items = list
+        notifyItemMoved(from, to)
     }
 
     fun setCurrentIndex(newCurrent: Int) {
