@@ -93,6 +93,7 @@ class DownloadBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun bindOptions(b: StreamBundle) {
+        val binding = _binding ?: return
         binding.optionsContainer.visibility = View.VISIBLE
 
         val videoLabels = mutableListOf<String>()
