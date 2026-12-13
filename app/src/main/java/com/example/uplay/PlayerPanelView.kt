@@ -39,16 +39,30 @@ class PlayerPanelView @JvmOverloads constructor(
         durationView = findViewById(R.id.tvPlayerDuration)
         playPauseButton = findViewById(R.id.btnPlayerPlayPause)
         setupControls()
-        // Tapping the panel body (not a control) opens the playlist that is currently playing.
+        // Tapping the panel body (not a control): back to the video if one is live in the
+        // background, otherwise open the playlist that is currently playing.
         setOnClickListener {
             if (context is PlaylistActivity) return@setOnClickListener
-            if (PlaybackStateHolder.state.value.videoUrl == null) return@setOnClickListener
-            context.startActivity(
-                android.content.Intent(context, PlaylistActivity::class.java).putExtra(
-                    PlaylistActivity.EXTRA_PLAYLIST_ID,
-                    PlaylistStore.activePlaylistId(context)
+            if (PlaybackStateHolder.state.value.videoUrl == null &&
+                !VideoPlaybackRegistry.hasLiveVideo()
+            ) return@setOnClickListener
+            if (VideoPlaybackRegistry.hasLiveVideo()) {
+                context.startActivity(
+                    android.content.Intent(context, VideoPlayerActivity::class.java).apply {
+                        addFlags(
+                            android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        )
+                    }
                 )
-            )
+            } else {
+                context.startActivity(
+                    android.content.Intent(context, PlaylistActivity::class.java).putExtra(
+                        PlaylistActivity.EXTRA_PLAYLIST_ID,
+                        PlaylistStore.activePlaylistId(context)
+                    )
+                )
+            }
         }
     }
 
