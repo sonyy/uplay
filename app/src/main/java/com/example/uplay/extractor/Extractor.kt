@@ -164,13 +164,22 @@ object Extractor {
     }
 
     fun getStream(videoUrl: String): StreamBundle {
-        return try {
+        val primary = try {
             newPipeStream(videoUrl)
         } catch (e: Exception) {
             val message = e.message ?: e.toString()
             if (!isTransientStreamFailure(message)) throw e
-            fallbackStream(videoUrl) ?: throw e
+            return fallbackStream(videoUrl) ?: throw e
         }
+        // A video that only comes back as a low/blurry preview is still a failure for
+        // playback: try the fallback instances for the full streams first.
+        val hasVideo = primary.progressiveVideos.isNotEmpty() || primary.videoOnly.isNotEmpty()
+        if (!hasVideo) {
+            fallbackStream(videoUrl)?.let { fb ->
+                if (fb.progressiveVideos.isNotEmpty() || fb.videoOnly.isNotEmpty()) return fb
+            }
+        }
+        return primary
     }
 
     private fun newPipeStream(videoUrl: String): StreamBundle {
@@ -255,11 +264,12 @@ object Extractor {
     private fun fallbackStream(videoUrl: String): StreamBundle? {
         val videoId = extractVideoId(videoUrl) ?: return null
         for (base in PIPED_INSTANCES) {
-            val audios = runCatching {
-                val root = JSONObject(fetchJsonText("$base/streams/$videoId") ?: return@runCatching emptyList())
-                parsePipedAudios(root)
-            }.getOrDefault(emptyList())
-            if (audios.isNotEmpty()) {
+            val parsed = runCatching {
+                val root = JSONObject(fetchJsonText("$base/streams/$videoId") ?: return@runCatching null)
+                Triple(parsePipedAudios(root), parsePipedVideos(root).first, parsePipedVideos(root).second)
+            }.getOrNull() ?: continue
+            val (audios, progressive, videoOnly) = parsed
+            if (audios.isNotEmpty() || progressive.isNotEmpty() || videoOnly.isNotEmpty()) {
                 return StreamBundle(
                     id = videoId,
                     title = "",
@@ -270,18 +280,19 @@ object Extractor {
                     uploaderAvatar = null,
                     durationSeconds = 0,
                     viewCount = 0,
-                    progressiveVideos = emptyList(),
-                    videoOnly = emptyList(),
+                    progressiveVideos = progressive,
+                    videoOnly = videoOnly,
                     audios = audios.sortedByDescending { it.bitrate }
                 )
             }
         }
         for (base in INVIDIOUS_INSTANCES) {
-            val audios = runCatching {
-                val root = JSONObject(fetchJsonText("$base/api/v1/videos/$videoId?local=true") ?: return@runCatching emptyList())
-                parseInvidiousAudios(root, base)
-            }.getOrDefault(emptyList())
-            if (audios.isNotEmpty()) {
+            val parsed = runCatching {
+                val root = JSONObject(fetchJsonText("$base/api/v1/videos/$videoId?local=true") ?: return@runCatching null)
+                Triple(parseInvidiousAudios(root, base), parseInvidiousVideos(root, base).first, parseInvidiousVideos(root, base).second)
+            }.getOrNull() ?: continue
+            val (audios, progressive, videoOnly) = parsed
+            if (audios.isNotEmpty() || progressive.isNotEmpty() || videoOnly.isNotEmpty()) {
                 return StreamBundle(
                     id = videoId,
                     title = "",
@@ -292,8 +303,8 @@ object Extractor {
                     uploaderAvatar = null,
                     durationSeconds = 0,
                     viewCount = 0,
-                    progressiveVideos = emptyList(),
-                    videoOnly = emptyList(),
+                    progressiveVideos = progressive,
+                    videoOnly = videoOnly,
                     audios = audios.sortedByDescending { it.bitrate }
                 )
             }
@@ -366,6 +377,60 @@ private fun parsePipedAudios(root: JSONObject): List<AudioOption> {
         )
     }
     return out
+}
+
+private fun parsePipedVideos(root: JSONObject): Pair<List<VideoOption>, List<VideoOption>> {
+    fun parse(key: String, videoOnly: Boolean): List<VideoOption> {
+        val arr = root.optJSONArray(key) ?: return emptyList()
+        val out = ArrayList<VideoOption>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val url = o.optString("url").takeIf { it.isNotBlank() } ?: continue
+            val mime = o.optString("mimeType")
+            val fmt = o.optString("format").lowercase().ifBlank { mime.substringAfter('/', "") }
+            val height = o.optInt("height").takeIf { it > 0 } ?: continue
+            val quality = o.optString("quality").ifBlank { "${height}p" }
+            out.add(
+                VideoOption(
+                    label = quality, url = url, formatSuffix = fmt, mimeType = mime,
+                    quality = quality, height = height, isVideoOnly = videoOnly
+                )
+            )
+        }
+        return out
+    }
+    return parse("videoStreams", false) to parse("videoStreams", true)
+}
+
+private fun parseInvidiousVideos(root: JSONObject, base: String): Pair<List<VideoOption>, List<VideoOption>> {
+    val arr = root.optJSONArray("adaptiveFormats") ?: return emptyList<VideoOption>() to emptyList()
+    val formats = root.optJSONArray("formatStreams")
+    val progressive = ArrayList<VideoOption>()
+    val videoOnly = ArrayList<VideoOption>()
+    fun add(o: JSONObject, target: MutableList<VideoOption>) {
+        val mime = o.optString("type")
+        var url = o.optString("url").takeIf { it.isNotBlank() } ?: return
+        if (url.startsWith("/")) url = base.trimEnd('/') + url
+        val height = o.optInt("resolution").takeIf { it > 0 }
+            ?: o.optString("qualityLabel").filter { it.isDigit() }.toIntOrNull()
+            ?: return
+        val quality = o.optString("qualityLabel").ifBlank { "${height}p" }
+        target.add(
+            VideoOption(
+                label = quality, url = url,
+                formatSuffix = mime.substringAfter('/', "").substringBefore(';'),
+                mimeType = mime, quality = quality, height = height,
+                isVideoOnly = target === videoOnly
+            )
+        )
+    }
+    if (formats != null) for (i in 0 until formats.length()) formats.optJSONObject(i)?.let { add(it, progressive) }
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val mime = o.optString("type")
+        if (mime.startsWith("video/")) add(o, videoOnly)
+    }
+    return progressive to videoOnly
 }
 
 private fun parseInvidiousAudios(root: JSONObject, base: String): List<AudioOption> {
