@@ -245,8 +245,9 @@ class MainActivity : AppCompatActivity() {
                     promptCreatePlaylistAndAdd(entry)
                 } else {
                     val target = playlists.getOrNull(which) ?: return@setItems
-                    val idx = PlaylistStore.addToPlaylist(this, target.id, entry)
-                    AudioPrefetcher.prefetch(this, entry)
+                    resolveAudioPointer(entry) { enriched ->
+                        val idx = PlaylistStore.addToPlaylist(this, target.id, enriched)
+                        AudioPrefetcher.prefetch(this, enriched)
                     val pos = if (idx >= 0) idx + 1 else target.entries.size + 1
                     Toast.makeText(this, "Ditambah ke ${target.name} (#$pos)", Toast.LENGTH_SHORT).show()
                     // Land on the playlist just added to (the screen otherwise reopens on
@@ -255,10 +256,36 @@ class MainActivity : AppCompatActivity() {
                         Intent(this, PlaylistActivity::class.java)
                             .putExtra(PlaylistActivity.EXTRA_PLAYLIST_ID, target.id)
                     )
+                    }
                 }
             }
             .setNegativeButton("Batal", null)
             .show()
+    }
+
+    // Point the entry at its audio, not its video: resolve the page once and keep the
+    // audio stream (language/format) on the entry. Audio-only uploads fall back to the
+    // plain entry; video-only uploads (no audio track anywhere) stay video pointers.
+    private fun resolveAudioPointer(entry: PlaylistEntry, onReady: (PlaylistEntry) -> Unit) {
+        lifecycleScope.launch {
+            val enriched = withContext(Dispatchers.IO) {
+                runCatching { Extractor.getStream(entry.videoUrl) }.getOrNull()
+                    ?.let { bundle ->
+                        val audio = com.example.uplay.extractor.preferOriginalLanguage(bundle.audios)
+                            ?: bundle.audios.maxByOrNull { it.bitrate }
+                            ?: return@let entry
+                        val url = audio.url ?: return@let entry
+                        entry.copy(
+                            streamUrl = url,
+                            locale = audio.locale,
+                            trackType = audio.trackType,
+                            formatSuffix = audio.formatSuffix.ifBlank { entry.formatSuffix }
+                        )
+                    }
+                    ?: entry
+            }
+            onReady(enriched)
+        }
     }
 
     private fun promptCreatePlaylistAndAdd(entry: PlaylistEntry) {
@@ -274,13 +301,15 @@ class MainActivity : AppCompatActivity() {
                     return@setPositiveButton
                 }
                 val created = PlaylistStore.createPlaylist(this, name)
-                PlaylistStore.addToPlaylist(this, created.id, entry)
-                AudioPrefetcher.prefetch(this, entry)
-                Toast.makeText(this, "Ditambah ke ${created.name}", Toast.LENGTH_SHORT).show()
-                startActivity(
-                    Intent(this, PlaylistActivity::class.java)
-                        .putExtra(PlaylistActivity.EXTRA_PLAYLIST_ID, created.id)
-                )
+                resolveAudioPointer(entry) { enriched ->
+                    PlaylistStore.addToPlaylist(this, created.id, enriched)
+                    AudioPrefetcher.prefetch(this, enriched)
+                    Toast.makeText(this, "Ditambah ke ${created.name}", Toast.LENGTH_SHORT).show()
+                    startActivity(
+                        Intent(this, PlaylistActivity::class.java)
+                            .putExtra(PlaylistActivity.EXTRA_PLAYLIST_ID, created.id)
+                    )
+                }
             }
             .setNegativeButton("Batal", null)
             .show()
