@@ -145,17 +145,7 @@ class PlaylistActivity : AppCompatActivity() {
         binding.btnPlayAll.setOnClickListener { playAll() }
         binding.btnClearAll.setOnClickListener { confirmClearAll() }
         binding.btnNewPlaylist.setOnClickListener { promptNewPlaylist() }
-        binding.btnImportPlaylist.setOnClickListener {
-            val targetPlaylist = selectedPlaylistId
-            if (targetPlaylist.isBlank()) {
-                Toast.makeText(this, "Pilih playlist tujuan dulu", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            val treeIntent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-            }
-            importFolderLauncher?.launch(treeIntent)
-        }
+        binding.btnImportPlaylist.setOnClickListener { launchImportFolder() }
         binding.btnRenamePlaylist.setOnClickListener { promptRenamePlaylist() }
         binding.btnDeletePlaylist.setOnClickListener { confirmDeletePlaylist() }
 
@@ -166,6 +156,11 @@ class PlaylistActivity : AppCompatActivity() {
         super.onResume()
         PlaylistStore.load(this)
         render()
+        lifecycleScope.launch(Dispatchers.IO) {
+            val changed = runCatching { LocalFolderImporter.syncLinkedPlaylists(this@PlaylistActivity) }
+                .getOrDefault(0)
+            if (changed > 0) withContext(Dispatchers.Main) { render() }
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
