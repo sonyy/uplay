@@ -239,12 +239,13 @@ class PlaylistActivity : AppCompatActivity() {
         val playlists = PlaylistStore.playlists(this)
         if (playlists.none { it.id == selectedPlaylistId }) selectedPlaylistId = PlaylistStore.MAIN_ID
 
-        val names = playlists.map { it.name }
+        val sorted = playlists.sortedBy { it.name.lowercase(java.util.Locale.getDefault()) }
+        val names = sorted.map { it.name }
         val spinnerAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, names)
         spinnerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         suppressSpinner = true
         binding.spinnerPlaylists.adapter = spinnerAdapter
-        val selIndex = playlists.indexOfFirst { it.id == selectedPlaylistId }.coerceAtLeast(0)
+        val selIndex = sorted.indexOfFirst { it.id == selectedPlaylistId }.coerceAtLeast(0)
         binding.spinnerPlaylists.setSelection(selIndex, false)
         binding.spinnerPlaylists.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -252,7 +253,7 @@ class PlaylistActivity : AppCompatActivity() {
                     suppressSpinner = false
                     return
                 }
-                val chosen = playlists.getOrNull(position) ?: return
+                val chosen = sorted.getOrNull(position) ?: return
                 selectedPlaylistId = chosen.id
                 renderPlaylist()
             }
