@@ -50,6 +50,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         const val EXTRA_PAGE_URL = "page_url"
         const val EXTRA_LOCAL_URI = "local_uri"
         const val EXTRA_TITLE = "title"
+        const val EXTRA_AUTOPLAY = "autoplay"
     }
 
     // Same browser-style UA/referer as the audio path: googlevideo closes range requests
@@ -139,6 +140,9 @@ class VideoPlayerActivity : AppCompatActivity() {
             pendingSeekMs = statePrefs.getLong("position", 0L)
             pendingPlay = statePrefs.getBoolean("playing", true)
         }
+        // An explicit open (playlist row, search result, island redirect that carries it)
+        // means "play now": do not inherit a paused state left over from an old session.
+        if (intent.getBooleanExtra(EXTRA_AUTOPLAY, false)) pendingPlay = true
 
         binding = ActivityVideoBinding.inflate(layoutInflater)
         setContentView(binding.root)
