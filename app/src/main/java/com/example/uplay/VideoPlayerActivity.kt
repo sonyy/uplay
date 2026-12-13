@@ -414,8 +414,6 @@ class VideoPlayerActivity : AppCompatActivity() {
             } else {
                 null
             }
-            binding.btnAudio.text = audioOptions.firstOrNull { it.url == currentAudioUrl }
-                ?.let { audioLanguageLabel(it).take(18) } ?: "Audio"
             binding.btnAudio.visibility =
                 if (picked.isVideoOnly && audioOptions.size > 1) android.view.View.VISIBLE else android.view.View.GONE
             exo.setMediaSource(buildSource(factory, currentVideoUrl!!, currentAudioUrl))
@@ -613,8 +611,6 @@ class VideoPlayerActivity : AppCompatActivity() {
             exo.prepare()
             exo.playWhenReady = wasPlaying
             applySavedSubtitleChoice(exo)
-            binding.btnAudio.text = pickedAudio()
-                ?.let { audioLanguageLabel(it).take(18) } ?: "Audio"
         }
     }
 
