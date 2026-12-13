@@ -50,6 +50,30 @@ data class PlaylistEntry(
     }
 }
 
+/**
+ * Point an entry at its audio: resolve the page once and keep the best audio
+ * (original language first) as streamUrl + locale/trackType/format on the entry.
+ * Entries that are already local files, audio-only pointers, or have no audio
+ * track anywhere are returned unchanged (video pointer stays).
+ */
+suspend fun enrichedWithAudioPointer(entry: PlaylistEntry): PlaylistEntry {
+    if (entry.videoUrl.isBlank() || entry.videoUrl.startsWith("content://") ||
+        !entry.localPath.isNullOrBlank() || !entry.localUri.isNullOrBlank()
+    ) return entry
+    val bundle = runCatching { com.example.uplay.extractor.Extractor.getStream(entry.videoUrl) }
+        .getOrNull() ?: return entry
+    val audio = com.example.uplay.extractor.preferOriginalLanguage(bundle.audios)
+        ?: bundle.audios.maxByOrNull { it.bitrate }
+        ?: return entry
+    val url = audio.url ?: return entry
+    return entry.copy(
+        streamUrl = url,
+        locale = audio.locale,
+        trackType = audio.trackType,
+        formatSuffix = audio.formatSuffix.ifBlank { entry.formatSuffix }
+    )
+}
+
 data class NamedPlaylist(
     val id: String,
     val name: String,
