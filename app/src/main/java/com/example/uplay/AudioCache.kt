@@ -42,10 +42,10 @@ object AudioCache {
     fun existing(context: Context, entry: PlaylistEntry): File? {
         entry.localPath?.takeIf { it.isNotBlank() }?.let { p ->
             val f = File(p)
-            if (f.exists() && f.length() > 0) return f
+            if (f.exists() && f.length() > 0 && f.canRead()) return f
         }
         val f = fileFor(context, entry.videoUrl, entry.formatSuffix)
-        return if (f.exists() && f.length() > 0) f else null
+        return if (f.exists() && f.length() > 0 && f.canRead()) f else null
     }
 
     fun isCached(context: Context, entry: PlaylistEntry): Boolean = existing(context, entry) != null
@@ -80,7 +80,7 @@ object AudioCache {
         onProgress: ((downloaded: Long, total: Long) -> Unit)? = null
     ): File? {
         val target = fileFor(context, videoUrl, formatSuffix)
-        if (target.exists() && target.length() > 0) return target
+        if (target.exists() && target.length() > 0 && target.canRead()) return target
         // Unique temp per call so a cancelled stale writer and a fresh writer never share a file.
         val tmp = File(target.parentFile, target.name + ".part." + System.nanoTime())
         val req = Request.Builder()

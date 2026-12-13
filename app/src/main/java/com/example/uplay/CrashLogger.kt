@@ -35,7 +35,7 @@ object CrashLogger {
             val now = System.currentTimeMillis()
             val hash = throwable.stackTraceToString().hashCode()
             synchronized(this) {
-                if (hash == lastHash && now - lastAt < 5000L) return
+                if (hash == lastHash && now - lastAt < 60_000L) return
                 lastHash = hash
                 lastAt = now
             }

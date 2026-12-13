@@ -210,5 +210,6 @@ object LocalFolderImporter {
         entry.localUri?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
 
     fun localPathOf(entry: PlaylistEntry): File? =
-        entry.localPath?.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.exists() && it.length() > 0 }
+        entry.localPath?.takeIf { it.isNotBlank() }?.let { File(it) }
+            ?.takeIf { it.exists() && it.length() > 0 && it.canRead() }
 }

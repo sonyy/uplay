@@ -54,6 +54,15 @@ class VideoPlayerActivity : AppCompatActivity() {
         player = exo
         binding.playerView.player = exo
         exo.playWhenReady = true
+        exo.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                Toast.makeText(
+                    this@VideoPlayerActivity,
+                    "Video gagal diputar (${error.errorCodeName}).",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        })
 
         val localUri = intent.getStringExtra(EXTRA_LOCAL_URI)?.takeIf { it.isNotBlank() }
         val pageUrl = intent.getStringExtra(EXTRA_PAGE_URL)?.takeIf { it.isNotBlank() }
