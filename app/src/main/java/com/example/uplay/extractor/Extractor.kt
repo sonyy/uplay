@@ -372,7 +372,7 @@ private fun extractVideoId(videoUrl: String): String? {
     return null
 }
 
-private fun parsePipedSubtitles(root: JSONObject): List<SubtitleOption> {
+internal fun parsePipedSubtitles(root: JSONObject): List<SubtitleOption> {
     val arr = root.optJSONArray("subtitles") ?: return emptyList()
     val out = ArrayList<SubtitleOption>(arr.length())
     for (i in 0 until arr.length()) {
@@ -386,7 +386,7 @@ private fun parsePipedSubtitles(root: JSONObject): List<SubtitleOption> {
     return out
 }
 
-private fun parseInvidiousSubtitles(root: JSONObject, base: String): List<SubtitleOption> {
+internal fun parseInvidiousSubtitles(root: JSONObject, base: String): List<SubtitleOption> {
     val arr = root.optJSONArray("captions") ?: return emptyList()
     val out = ArrayList<SubtitleOption>(arr.length())
     for (i in 0 until arr.length()) {
@@ -400,7 +400,7 @@ private fun parseInvidiousSubtitles(root: JSONObject, base: String): List<Subtit
     return out
 }
 
-private fun parsePipedAudios(root: JSONObject): List<AudioOption> {
+internal fun parsePipedAudios(root: JSONObject): List<AudioOption> {
     val arr = root.optJSONArray("audioStreams") ?: return emptyList()
     val out = ArrayList<AudioOption>(arr.length())
     for (i in 0 until arr.length()) {
@@ -420,7 +420,7 @@ private fun parsePipedAudios(root: JSONObject): List<AudioOption> {
     return out
 }
 
-private fun parsePipedVideos(root: JSONObject): Pair<List<VideoOption>, List<VideoOption>> {
+internal fun parsePipedVideos(root: JSONObject): Pair<List<VideoOption>, List<VideoOption>> {
     fun parse(key: String, videoOnly: Boolean): List<VideoOption> {
         val arr = root.optJSONArray(key) ?: return emptyList()
         val out = ArrayList<VideoOption>(arr.length())
@@ -448,7 +448,7 @@ private fun parsePipedVideos(root: JSONObject): Pair<List<VideoOption>, List<Vid
     return parse("videoStreams", false) to parse("videoStreams", true)
 }
 
-private fun parseInvidiousVideos(root: JSONObject, base: String): Pair<List<VideoOption>, List<VideoOption>> {
+internal fun parseInvidiousVideos(root: JSONObject, base: String): Pair<List<VideoOption>, List<VideoOption>> {
     val arr = root.optJSONArray("adaptiveFormats") ?: return emptyList<VideoOption>() to emptyList()
     val formats = root.optJSONArray("formatStreams")
     val progressive = ArrayList<VideoOption>()
@@ -479,7 +479,7 @@ private fun parseInvidiousVideos(root: JSONObject, base: String): Pair<List<Vide
     return progressive to videoOnly
 }
 
-private fun parseInvidiousAudios(root: JSONObject, base: String): List<AudioOption> {
+internal fun parseInvidiousAudios(root: JSONObject, base: String): List<AudioOption> {
     val arr = root.optJSONArray("adaptiveFormats") ?: return emptyList()
     val out = ArrayList<AudioOption>()
     for (i in 0 until arr.length()) {
