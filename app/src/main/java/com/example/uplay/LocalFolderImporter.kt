@@ -47,18 +47,21 @@ object LocalFolderImporter {
     // Playlists remember their source folder URI so they can be re-synced (#17).
     // Sumber selalu tree URI root yang punya grant persisten; subfolder disimpan
     // sebagai tree URI root + document id anak, bukan tree URI anak yang tak bergrant.
-    fun importTree(context: Context, treeUri: Uri): Int {
+    fun importTree(context: Context, treeUri: Uri, onProgress: ((done: Int, total: Int) -> Unit)? = null): Int {
         val root = DocumentFile.fromTreeUri(context, treeUri) ?: return 0
         var count = 0
         val rootEntries = ArrayList<PlaylistEntry>()
-        val subPlaylists = ArrayList<Pair<DocumentFile, List<PlaylistEntry>>>()
+        val folders = ArrayList<DocumentFile>()
+        onProgress?.invoke(0, 0)
         for (child in root.listFiles()) {
-            if (child.isDirectory) {
-                val sub = child.listFiles().mapNotNull { entryForFile(it) }.sortedBy { it.title.lowercase() }
-                if (sub.isNotEmpty()) subPlaylists.add(child to sub)
-            } else {
-                entryForFile(child)?.let { rootEntries.add(it) }
-            }
+            if (child.isDirectory) folders.add(child) else entryForFile(child)?.let { rootEntries.add(it) }
+        }
+        val total = folders.size + 1
+        val subPlaylists = ArrayList<Pair<DocumentFile, List<PlaylistEntry>>>()
+        for ((idx, folder) in folders.withIndex()) {
+            val sub = folder.listFiles().mapNotNull { entryForFile(it) }.sortedBy { it.title.lowercase() }
+            if (sub.isNotEmpty()) subPlaylists.add(folder to sub)
+            onProgress?.invoke(idx + 1, total)
         }
         val groups = partitionDirectChildren(rootEntries, subPlaylists.map { it.second })
         if (groups.parent.isNotEmpty()) {
@@ -80,6 +83,7 @@ object LocalFolderImporter {
             PlaylistStore.addManyToPlaylist(context, created.id, entries)
             count += entries.size
         }
+        onProgress?.invoke(total, total)
         return count
     }
 
