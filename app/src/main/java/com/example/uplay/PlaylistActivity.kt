@@ -422,8 +422,12 @@ class PlaylistActivity : AppCompatActivity() {
                     promptCreateAndAdd(entry)
                 } else {
                     val target = targets.getOrNull(which) ?: return@setItems
-                    val enriched = enrichedWithAudioPointer(this@PlaylistActivity, entry)
-                    PlaylistStore.addToPlaylist(this@PlaylistActivity, target.id, enriched)
+                    PlaylistStore.addToPlaylist(this@PlaylistActivity, target.id, entry)
+                    if (NetworkPolicy.canUseNetwork(this@PlaylistActivity)) {
+                        AudioPrefetcher.scope.launch {
+                            runCatching { AudioPrefetcher.resolveUrlForStreaming(applicationContext, entry) }
+                        }
+                    }
                     Toast.makeText(this@PlaylistActivity, "Ditambah ke ${target.name}", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -444,8 +448,12 @@ class PlaylistActivity : AppCompatActivity() {
                     return@setPositiveButton
                 }
                 val created = PlaylistStore.createPlaylist(this, name)
-                val enriched = enrichedWithAudioPointer(this, entry)
-                PlaylistStore.addToPlaylist(this, created.id, enriched)
+                PlaylistStore.addToPlaylist(this, created.id, entry)
+                if (NetworkPolicy.canUseNetwork(this)) {
+                    AudioPrefetcher.scope.launch {
+                        runCatching { AudioPrefetcher.resolveUrlForStreaming(applicationContext, entry) }
+                    }
+                }
                 Toast.makeText(this, "Ditambah ke ${created.name}", Toast.LENGTH_SHORT).show()
                 selectedPlaylistId = created.id
                 render()

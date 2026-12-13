@@ -31,7 +31,7 @@ object AudioPrefetcher {
     private val crashHandler = CoroutineExceptionHandler { _, t ->
         CrashLogger.log(null, t, "audio prefetch")
     }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + crashHandler)
+    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + crashHandler)
     private val backgroundGate = Semaphore(PARALLEL_BACKGROUND)
     private val lock = Any()
 
@@ -211,7 +211,12 @@ object AudioPrefetcher {
             val needsRefresh = e.trackType != null && e.trackType != "ORIGINAL"
             // Never reuse a signed googlevideo URL that is (nearly) expired: that is the
             // intermittent source of the HTTP 403 "Gagal memuat audio" errors.
-            if (!needsRefresh && com.example.uplay.extractor.isCachedStreamPlayable(cachedUrl, System.currentTimeMillis() / 1000L)) return cachedUrl
+            if (!needsRefresh && com.example.uplay.extractor.isCachedStreamPlayable(cachedUrl, System.currentTimeMillis() / 1000L)) {
+                // Propagate first: the caller may be adding this video to a custom
+                // playlist whose copy is still pointer-less (MAIN-only lookup above).
+                PlaylistStore.updateStreamUrl(app, e.videoUrl, cachedUrl, e.locale, e.trackType, e.formatSuffix)
+                return cachedUrl
+            }
         }
         val chosen = resolvePreferred(e.videoUrl, app) ?: return null
         val url = chosen.url

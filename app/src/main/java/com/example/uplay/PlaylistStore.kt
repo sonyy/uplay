@@ -50,33 +50,6 @@ data class PlaylistEntry(
     }
 }
 
-/**
- * Point an entry at its audio: resolve the page once and keep the best audio
- * (original language first) as streamUrl + locale/trackType/format on the entry.
- * Entries that are already local files, audio-only pointers, or have no audio
- * track anywhere are returned unchanged (video pointer stays).
- */
-fun enrichedWithAudioPointer(context: android.content.Context, entry: PlaylistEntry): PlaylistEntry {
-    if (entry.videoUrl.isBlank() || entry.videoUrl.startsWith("content://") ||
-        !entry.localPath.isNullOrBlank() || !entry.localUri.isNullOrBlank() ||
-        !entry.streamUrl.isNullOrBlank()
-    ) return entry
-    // Reuse the audio pointer already resolved somewhere in the store (main or any
-    // custom playlist) instead of resolving again: adding must be instant, and the
-    // pointer is the same audio the app already knows for this video.
-    val known = PlaylistStore.playlists(context)
-        .asSequence()
-        .flatMap { it.entries.asSequence() }
-        .firstOrNull { it.videoUrl == entry.videoUrl && !it.streamUrl.isNullOrBlank() }
-        ?: return entry
-    return entry.copy(
-        streamUrl = known.streamUrl,
-        locale = known.locale ?: entry.locale,
-        trackType = known.trackType ?: entry.trackType,
-        formatSuffix = known.formatSuffix ?: entry.formatSuffix
-    )
-}
-
 data class NamedPlaylist(
     val id: String,
     val name: String,

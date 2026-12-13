@@ -266,10 +266,16 @@ class MainActivity : AppCompatActivity() {
     // Point the entry at its audio, not its video: resolve the page once and keep the
     // audio stream (language/format) on the entry. Audio-only uploads fall back to the
     // plain entry; video-only uploads (no audio track anywhere) stay video pointers.
+    // Same resolve the play path uses: stores the chosen audio pointer on the entry in
+    // every playlist that contains this video (updateStreamUrl), so the target playlist
+    // gets the audio exactly like MAIN does after a normal play. Runs in the background:
+    // adding itself must stay instant.
     private fun resolveAudioPointer(entry: PlaylistEntry, onReady: (PlaylistEntry) -> Unit) {
-        lifecycleScope.launch {
-            val enriched = enrichedWithAudioPointer(this@MainActivity, entry)
-            onReady(enriched)
+        onReady(entry)
+        if (NetworkPolicy.canUseNetwork(this)) {
+            AudioPrefetcher.scope.launch {
+                runCatching { AudioPrefetcher.resolveUrlForStreaming(applicationContext, entry) }
+            }
         }
     }
 
