@@ -40,17 +40,11 @@ class PlaylistActivity : AppCompatActivity() {
     private var selectedPlaylistId: String = PlaylistStore.MAIN_ID
     private var suppressSpinner = false
     private var importFolderLauncher: ActivityResultLauncher<Intent>? = null
+    private var createPlaylistFromFolderLauncher: ActivityResultLauncher<Intent>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         intent.getStringExtra(EXTRA_PLAYLIST_ID)?.takeIf { it.isNotBlank() }?.let { selectedPlaylistId = it }
-        val folderIntent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-            addFlags(
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-            )
-        }
         importFolderLauncher = registerForActivityResult(
             ActivityResultContracts.StartActivityForResult()
         ) { result ->
@@ -62,15 +56,14 @@ class PlaylistActivity : AppCompatActivity() {
                         Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                     )
                 }
-                // Toolbar button (btnNewPlaylist) now calls importMediaInto active playlist
-                val targetPlaylist = selectedPlaylistId
-                if (targetPlaylist == PlaylistStore.MAIN_ID || targetPlaylist.isBlank()) {
-                    runOnUiThread {
-                        Toast.makeText(this@PlaylistActivity, "Pilih playlist tujuan dulu", Toast.LENGTH_SHORT).show()
-                    }
-                    return@registerForActivityResult
-                }
                 lifecycleScope.launch(Dispatchers.IO) {
+                    val targetPlaylist = selectedPlaylistId
+                    if (targetPlaylist == PlaylistStore.MAIN_ID || targetPlaylist.isBlank()) {
+                        runOnUiThread {
+                            Toast.makeText(this@PlaylistActivity, "Pilih playlist tujuan dulu (bukan Main)", Toast.LENGTH_SHORT).show()
+                        }
+                        return@launch
+                    }
                     val added = runCatching { LocalFolderImporter.importMediaInto(this@PlaylistActivity, treeUri, targetPlaylist) }
                         .getOrDefault(0)
                     withContext(Dispatchers.Main) {
@@ -79,6 +72,31 @@ class PlaylistActivity : AppCompatActivity() {
                             render()
                         } else {
                             Toast.makeText(this@PlaylistActivity, "Tidak ada file audio/video baru di folder itu", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        }
+        createPlaylistFromFolderLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            if (result.resultCode == Activity.RESULT_OK) {
+                val treeUri = result.data?.data ?: return@registerForActivityResult
+                runCatching {
+                    contentResolver.takePersistableUriPermission(
+                        treeUri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    )
+                }
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val imported = runCatching { LocalFolderImporter.importTree(this@PlaylistActivity, treeUri) }
+                        .getOrDefault(0)
+                    withContext(Dispatchers.Main) {
+                        if (imported > 0) {
+                            Toast.makeText(this@PlaylistActivity, "Playlist baru dibuat: $imported file", Toast.LENGTH_SHORT).show()
+                            render()
+                        } else {
+                            Toast.makeText(this@PlaylistActivity, "Tidak ada file audio/video di folder itu", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -126,21 +144,18 @@ class PlaylistActivity : AppCompatActivity() {
 
         binding.btnPlayAll.setOnClickListener { playAll() }
         binding.btnClearAll.setOnClickListener { confirmClearAll() }
-        binding.btnNewPlaylist.setOnClickListener {
-    if (selectedPlaylistId == PlaylistStore.MAIN_ID || selectedPlaylistId.isBlank()) {
-        Toast.makeText(this, "Pilih playlist tujuan dulu", Toast.LENGTH_SHORT).show()
-        return@setOnClickListener
-    }
-    val treeIntent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-        addFlags(
-            Intent.FLAG_GRANT_READ_URI_PERMISSION or
-            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-        )
-    }
-    importFolderLauncher?.launch(treeIntent)
-}
-        binding.btnImportPlaylist.setOnClickListener { launchImportFolder() }
+        binding.btnNewPlaylist.setOnClickListener { promptNewPlaylist() }
+        binding.btnImportPlaylist.setOnClickListener {
+            val targetPlaylist = selectedPlaylistId
+            if (targetPlaylist == PlaylistStore.MAIN_ID || targetPlaylist.isBlank()) {
+                Toast.makeText(this, "Pilih playlist tujuan dulu (bukan Main)", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val treeIntent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            importFolderLauncher?.launch(treeIntent)
+        }
         binding.btnRenamePlaylist.setOnClickListener { promptRenamePlaylist() }
         binding.btnDeletePlaylist.setOnClickListener { confirmDeletePlaylist() }
 
@@ -312,7 +327,7 @@ class PlaylistActivity : AppCompatActivity() {
                     Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
                 )
             }
-            importFolderLauncher?.launch(intent)
+            createPlaylistFromFolderLauncher?.launch(intent)
         }
 
         AlertDialog.Builder(this)
