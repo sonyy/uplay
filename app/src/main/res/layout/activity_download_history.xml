@@ -38,8 +38,8 @@
         android:layout_height="wrap_content"
         android:layout_margin="16dp"
         android:text="Hapus yang selesai"
-        android:backgroundTint="#FFFFFF"
-        android:textColor="#FFFFFF"
+        android:backgroundTint="#E3E3E3"
+        android:textColor="#E3E3E3"
         android:visibility="gone" />
 
 </LinearLayout>

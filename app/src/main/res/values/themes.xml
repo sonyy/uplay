@@ -3,5 +3,31 @@
         <item name="android:statusBarColor">#000000</item>
         <item name="android:navigationBarColor">#000000</item>
         <item name="android:windowBackground">#000000</item>
+        <item name="colorSurface">#000000</item>
+        <item name="colorSurfaceVariant">#000000</item>
+        <item name="colorOnSurface">#E3E3E3</item>
+        <item name="colorOnSurfaceVariant">#B3B3B3</item>
+        <item name="colorPrimary">#E3E3E3</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorSecondary">#E3E3E3</item>
+        <item name="colorOnSecondary">#000000</item>
+        <item name="android:alertDialogTheme">@style/Theme.Uplay.Dialog</item>
+        <item name="materialButtonStyle">@style/Widget.Uplay.Button</item>
+    </style>
+
+    <style name="Theme.Uplay.Dialog" parent="Theme.Material3.Dark.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/bg_card</item>
+        <item name="colorSurface">#000000</item>
+        <item name="colorOnSurface">#E3E3E3</item>
+        <item name="colorPrimary">#E3E3E3</item>
+        <item name="colorOnPrimary">#000000</item>
+    </style>
+
+    <style name="Widget.Uplay.Button" parent="Widget.Material3.Button">
+        <item name="backgroundTint">#000000</item>
+        <item name="strokeColor">#E3E3E3</item>
+        <item name="strokeWidth">1.5dp</item>
+        <item name="cornerRadius">10dp</item>
+        <item name="android:textColor">#E3E3E3</item>
     </style>
 </resources>

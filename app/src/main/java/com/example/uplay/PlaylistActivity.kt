@@ -502,8 +502,17 @@ class PlaylistActivity : AppCompatActivity() {
             // Always carry the page URL so the player can fall back to streaming when the
             // local copy turns out to be unreadable (scoped storage / deleted file).
             if (entry.videoUrl.isNotBlank()) putExtra(VideoPlayerActivity.EXTRA_PAGE_URL, entry.videoUrl)
-            val localUri = entry.localUri?.takeIf { it.isNotBlank() }
+            // Only hand over a genuinely playable video. After audio playback the entry may
+            // carry an audio-only cache path (.m4a/.webm audio) or a content URI for it —
+            // sending that to the video player produced an audio-only/black "video".
+            val videoSuffixes = setOf("mp4", "mkv", "webm", "mov", "m4v", "3gp", "avi")
+            val localUri = entry.localUri?.takeIf { it.isNotBlank() }?.takeIf { uri ->
+                val mime = runCatching { contentResolver.getType(Uri.parse(uri)) }.getOrNull()
+                mime?.startsWith("video/") == true ||
+                    uri.substringAfterLast('.', "").lowercase() in videoSuffixes
+            }
             val localPath = entry.localPath?.takeIf { it.isNotBlank() }
+                ?.takeIf { it.substringAfterLast('.', "").lowercase() in videoSuffixes }
                 ?.takeIf { java.io.File(it).let { f -> f.exists() && f.canRead() } }
             when {
                 localUri != null -> putExtra(VideoPlayerActivity.EXTRA_LOCAL_URI, localUri)
@@ -512,6 +521,7 @@ class PlaylistActivity : AppCompatActivity() {
                     Uri.fromFile(java.io.File(localPath)).toString()
                 )
             }
+            if (localUri == null && localPath == null && entry.videoUrl.isBlank()) return@apply
         }
         startActivity(intent)
         adapter.refreshPlaybackState()
@@ -666,7 +676,7 @@ class PlaylistAdapter(
         holder.tvTitle.text = entry.title.ifBlank { entry.videoUrl }
         holder.tvUploader.text = entry.uploader
         holder.tvTitle.setTextColor(
-            if (isCurrent) android.graphics.Color.WHITE else 0xFF9E9E9E.toInt()
+            if (isCurrent) 0xFFE3E3E3.toInt() else 0xFF9E9E9E.toInt()
         )
         holder.ivPlayingEq.visibility = if (activelyPlaying) View.VISIBLE else View.GONE
 

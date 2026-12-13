@@ -27,7 +27,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="Uplay"
-                android:textColor="#FFFFFF"
+                android:textColor="#E3E3E3"
                 android:textSize="22sp"
                 android:textStyle="bold" />
 
@@ -39,7 +39,7 @@
                 android:src="@android:drawable/ic_menu_preferences"
                 android:scaleType="fitCenter"
                 android:padding="8dp"
-                app:tint="#FFFFFF"
+                app:tint="#E3E3E3"
                 android:contentDescription="Pengaturan" />
         </LinearLayout>
 
@@ -59,7 +59,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:hint="Cari video / channel..."
-                    android:textColor="#FFFFFF"
+                    android:textColor="#E3E3E3"
                     android:textColorHint="#7A8496"
                     android:background="@drawable/bg_input"
                     android:paddingStart="14dp"
@@ -93,7 +93,7 @@
                 android:background="@drawable/bg_button"
                 android:src="@android:drawable/ic_menu_search"
                 android:contentDescription="Search"
-                app:tint="#FFFFFF" />
+                app:tint="#E3E3E3" />
         </LinearLayout>
 
         <LinearLayout

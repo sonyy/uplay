@@ -13,7 +13,7 @@
         android:background="#000000"
         app:navigationIcon="@android:drawable/ic_media_previous"
         app:title="Channel"
-        app:titleTextColor="#FFFFFF" />
+        app:titleTextColor="#E3E3E3" />
 
     <ImageView
         android:id="@+id/channelBanner"
@@ -48,7 +48,7 @@
                 android:id="@+id/channelName"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textColor="#FFFFFF"
+                android:textColor="#E3E3E3"
                 android:textStyle="bold"
                 android:textSize="18sp"
                 android:text="Channel" />

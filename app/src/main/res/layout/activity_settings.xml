@@ -28,7 +28,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Lokasi Simpan File"
-                android:textColor="#FFFFFF"
+                android:textColor="#E3E3E3"
                 android:textSize="18sp"
                 android:textStyle="bold"
                 android:layout_marginBottom="8dp" />
@@ -61,7 +61,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Default (Downloads/Uplay)"
-                    android:textColor="#FFFFFF"
+                    android:textColor="#E3E3E3"
                     android:textSize="14sp"
                     android:layout_marginBottom="16dp" />
 
@@ -71,15 +71,15 @@
                     android:layout_height="wrap_content"
                     android:text="Pilih Folder Lain"
                     android:background="@drawable/bg_button"
-                    android:textColor="#FFFFFF" />
+                    android:textColor="#E3E3E3" />
 
                 <Button
                     android:id="@+id/btnClearPath"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="Kembalikan ke Default"
-                    android:backgroundTint="#FFFFFF"
-                    android:textColor="#FFFFFF"
+                    android:backgroundTint="#E3E3E3"
+                    android:textColor="#E3E3E3"
                     android:layout_marginTop="8dp"
                     android:visibility="gone" />
             </LinearLayout>

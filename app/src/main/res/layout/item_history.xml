@@ -25,7 +25,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Video title"
-                android:textColor="#FFFFFF"
+                android:textColor="#E3E3E3"
                 android:textSize="13sp"
                 android:textStyle="bold"
                 android:maxLines="1"
@@ -48,7 +48,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:text="Mengunduh... 45%"
-                android:textColor="#FFFFFF"
+                android:textColor="#E3E3E3"
                 android:textSize="11sp"
                 android:maxLines="1"
                 android:ellipsize="end" />

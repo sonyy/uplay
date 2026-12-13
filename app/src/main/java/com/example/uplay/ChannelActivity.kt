@@ -49,7 +49,15 @@ class ChannelActivity : AppCompatActivity() {
         )
         binding.recycler.layoutManager = LinearLayoutManager(this)
         binding.recycler.adapter = adapter
-        binding.btnLoadMore.setOnClickListener { loadMore() }
+        binding.btnLoadMore.visibility = View.GONE
+        binding.recycler.addOnScrollListener(object : androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: androidx.recyclerview.widget.RecyclerView, dx: Int, dy: Int) {
+                super.onScrolled(recyclerView, dx, dy)
+                val lm = recyclerView.layoutManager as? LinearLayoutManager ?: return
+                if (nextPage == null || loading || items.isEmpty()) return
+                if (lm.findLastVisibleItemPosition() >= items.size - 3) loadMore()
+            }
+        })
 
         if (channelUrl.isBlank()) {
             Toast.makeText(this, "Channel URL kosong", Toast.LENGTH_SHORT).show()
@@ -89,7 +97,7 @@ class ChannelActivity : AppCompatActivity() {
                 nextPage = result.nextPage
                 currentVideosTabUrl = result.videosTabUrl
                 adapter.notifyDataSetChanged()
-                binding.btnLoadMore.visibility = if (nextPage != null) View.VISIBLE else View.GONE
+                binding.btnLoadMore.visibility = View.GONE
                 binding.emptyState.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
             } catch (e: Exception) {
                 e.printStackTrace()

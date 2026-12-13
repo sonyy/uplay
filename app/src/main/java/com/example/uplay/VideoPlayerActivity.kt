@@ -6,6 +6,8 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaMetadata
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.net.Uri
@@ -20,6 +22,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -41,6 +45,28 @@ class VideoPlayerActivity : AppCompatActivity() {
         const val EXTRA_PAGE_URL = "page_url"
         const val EXTRA_LOCAL_URI = "local_uri"
         const val EXTRA_TITLE = "title"
+    }
+
+    // Same browser-style UA/referer as the audio path: googlevideo closes range requests
+    // made with the default ExoPlayer UA, which showed up as playback dying after a few seconds.
+    private val httpDataSourceFactory by lazy {
+        OkHttpDataSource.Factory(
+            okhttp3.OkHttpClient.Builder()
+                .connectTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+        ).setDefaultRequestProperties(
+            mapOf(
+                "User-Agent" to AudioCache.USER_AGENT,
+                "Referer" to "https://www.youtube.com/",
+                "Origin" to "https://www.youtube.com",
+                "Accept" to "*/*"
+            )
+        )
+    }
+
+    private val dataSourceFactory by lazy {
+        DefaultDataSource.Factory(this, httpDataSourceFactory)
     }
 
     private lateinit var binding: ActivityVideoBinding
@@ -86,6 +112,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         supportActionBar?.hide()
+        binding.btnRotate.setOnClickListener { toggleOrientation() }
 
         audioManager = getSystemService(AudioManager::class.java)
         val focusGranted = requestAudioFocus()
@@ -153,7 +180,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
                     MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS
             )
-            setSessionActivity(appPendingIntent())
+            setSessionActivity(sessionPendingIntent())
             setMetadata(
                 MediaMetadata.Builder()
                     .putString(MediaMetadata.METADATA_KEY_TITLE, title)
@@ -192,11 +219,17 @@ class VideoPlayerActivity : AppCompatActivity() {
         )
     }
 
-    private fun appPendingIntent(): PendingIntent {
-        val launch = packageManager.getLaunchIntentForPackage(packageName) ?: Intent()
-        launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    // Tapping the island/lockscreen card must come back to this video, not the home screen.
+    // SINGLE_TOP/CLEAR_TOP reuses the live instance, so playback and position stay untouched.
+    private fun sessionPendingIntent(): PendingIntent {
+        val relaunch = Intent(this, VideoPlayerActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            intent.getStringExtra(EXTRA_PAGE_URL)?.let { putExtra(EXTRA_PAGE_URL, it) }
+            intent.getStringExtra(EXTRA_LOCAL_URI)?.let { putExtra(EXTRA_LOCAL_URI, it) }
+            intent.getStringExtra(EXTRA_TITLE)?.let { putExtra(EXTRA_TITLE, it) }
+        }
         return PendingIntent.getActivity(
-            this, 0, launch,
+            this, 0, relaunch,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
@@ -223,6 +256,15 @@ class VideoPlayerActivity : AppCompatActivity() {
         runCatching { audioManager?.abandonAudioFocusRequest(buildFocusRequest()) }
     }
 
+    private fun toggleOrientation() {
+        requestedOrientation =
+            if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            }
+    }
+
     private fun localReadable(raw: String): Boolean = runCatching {
         val uri = Uri.parse(raw)
         if (uri.scheme == "file") {
@@ -242,7 +284,8 @@ class VideoPlayerActivity : AppCompatActivity() {
                 fail()
                 return@launch
             }
-            val factory = ProgressiveMediaSource.Factory(DefaultDataSource.Factory(this@VideoPlayerActivity))
+            val factory = ProgressiveMediaSource.Factory(dataSourceFactory)
+                .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(3))
             val progressive = bundle.progressiveVideos
                 .filter { !it.url.isNullOrBlank() }
                 .maxByOrNull { it.height }
