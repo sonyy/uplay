@@ -52,6 +52,7 @@ class MainActivity : AppCompatActivity() {
     // First dropdown row is the clear-history action. It is matched by position (row 0),
     // never by text, so it can never be pasted into the query field.
     private val clearHistoryLabel = "\uD83D\uDDD1"
+    private var historyDropdownActive = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -348,8 +349,10 @@ class MainActivity : AppCompatActivity() {
         binding.etQuery.threshold = 1
         binding.etQuery.setOnItemClickListener { parent, _, position, _ ->
             val value = parent.getItemAtPosition(position)?.toString().orEmpty()
-            if (position == 0 && value == clearHistoryLabel) {
+            if (historyDropdownActive && position == 0) {
                 clearSearchHistoryFromDropdown()
+                historyDropdownActive = false
+                binding.etQuery.setText("")
                 return@setOnItemClickListener
             }
             if (value.isNotBlank()) {
@@ -392,6 +395,7 @@ class MainActivity : AppCompatActivity() {
                         runCatching { Extractor.getSearchSuggestions(q) }.getOrDefault(emptyList())
                     }
                     if (q == binding.etQuery.text?.toString()?.trim().orEmpty() && suggestions.isNotEmpty() && binding.etQuery.hasFocus()) {
+                        historyDropdownActive = false
                         val adapterSug = ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, suggestions)
                         binding.etQuery.setAdapter(adapterSug)
                         binding.etQuery.showDropDown()
@@ -407,6 +411,7 @@ class MainActivity : AppCompatActivity() {
         if (!binding.etQuery.text.isNullOrEmpty()) return
         val history = HistoryStore.getSearchHistory(this)
         if (history.isEmpty()) return
+        historyDropdownActive = true
         val rows = listOf(clearHistoryLabel) + history
         val adapterSug = ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, rows)
         binding.etQuery.setAdapter(adapterSug)
