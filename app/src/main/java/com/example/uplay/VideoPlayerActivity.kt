@@ -191,6 +191,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                     resolveAndPlay(exo, pageUrl)
                     return
                 }
+                reportVideoFailure("player error ${error.errorCodeName}: ${error.message ?: ""}")
                 Toast.makeText(
                     this@VideoPlayerActivity,
                     "Video gagal diputar (${error.errorCodeName}).",
@@ -361,7 +362,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 runCatching { Extractor.getStream(pageUrl) }.getOrNull()
             }
             if (bundle == null) {
-                fail()
+                fail("resolve gagal (null bundle)")
                 return@launch
             }
             subtitleOptions = bundle.subtitles
@@ -377,7 +378,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(3))
             val picked = pickedQuality()
             if (picked == null) {
-                fail()
+                fail("tidak ada stream video yang bisa diputar")
                 return@launch
             }
             currentVideoUrl = picked.url
@@ -539,8 +540,25 @@ class VideoPlayerActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun fail() {
-        Toast.makeText(this, "Stream video tidak tersedia", Toast.LENGTH_SHORT).show()
+    // Every failed video start leaves a trace on the VPS crash server so the
+    // reason (bot-check, blur-only streams, network gate, ...) can be inspected.
+    private fun reportVideoFailure(reason: String) {
+        val sb = StringBuilder()
+        sb.appendLine("Uplay crash report")
+        sb.appendLine("time   : " + java.util.Date().toString())
+        sb.appendLine("note   : video play failed")
+        sb.appendLine("reason : " + reason.replace("\n", " "))
+        sb.appendLine("pageUrl: " + (intent.getStringExtra(EXTRA_PAGE_URL) ?: intent.getStringExtra(EXTRA_LOCAL_URI) ?: ""))
+        sb.appendLine("title  : " + (intent.getStringExtra(EXTRA_TITLE) ?: ""))
+        sb.appendLine("device : " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL)
+        sb.appendLine("android: " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + ")")
+        sb.appendLine("stack  : " + Thread.currentThread().stackTrace.take(14).joinToString("\n"))
+        CrashReporter.send(sb.toString())
+    }
+
+    private fun fail(reason: String = "Stream video tidak tersedia") {
+        reportVideoFailure(reason)
+        Toast.makeText(this, reason, Toast.LENGTH_SHORT).show()
         finish()
     }
 
