@@ -268,22 +268,7 @@ class MainActivity : AppCompatActivity() {
     // plain entry; video-only uploads (no audio track anywhere) stay video pointers.
     private fun resolveAudioPointer(entry: PlaylistEntry, onReady: (PlaylistEntry) -> Unit) {
         lifecycleScope.launch {
-            val enriched = withContext(Dispatchers.IO) {
-                runCatching { Extractor.getStream(entry.videoUrl) }.getOrNull()
-                    ?.let { bundle ->
-                        val audio = com.example.uplay.extractor.preferOriginalLanguage(bundle.audios)
-                            ?: bundle.audios.maxByOrNull { it.bitrate }
-                            ?: return@let entry
-                        val url = audio.url ?: return@let entry
-                        entry.copy(
-                            streamUrl = url,
-                            locale = audio.locale,
-                            trackType = audio.trackType,
-                            formatSuffix = audio.formatSuffix.ifBlank { entry.formatSuffix }
-                        )
-                    }
-                    ?: entry
-            }
+            val enriched = withContext(Dispatchers.IO) { enrichedWithAudioPointer(entry) }
             onReady(enriched)
         }
     }
