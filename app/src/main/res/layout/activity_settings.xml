@@ -126,6 +126,15 @@
                 android:layout_marginTop="8dp"
                 android:layout_marginBottom="16dp" />
 
+            <Button
+                android:id="@+id/btnClearSearchHistory"
+                style="@style/Widget.Uplay.Button"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Hapus semua riwayat pencarian"
+                android:textSize="13sp"
+                android:layout_marginTop="20dp" />
+
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

@@ -67,6 +67,17 @@ class SettingsActivity : AppCompatActivity() {
 
         loadCurrentPath()
         binding.switchMobileData.isChecked = NetworkPolicy.allowMobileData(this)
+        binding.btnClearSearchHistory.setOnClickListener {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Hapus semua riwayat?")
+                .setMessage("Semua kata kunci pencarian yang tersimpan akan dihapus.")
+                .setPositiveButton("Hapus") { _, _ ->
+                    com.example.uplay.download.HistoryStore.clearSearch(this)
+                    Toast.makeText(this, "Riwayat pencarian dihapus", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Batal", null)
+                .show()
+        }
         binding.switchMobileData.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean(NetworkPolicy.KEY_ALLOW_MOBILE_DATA, checked).apply()
         }
