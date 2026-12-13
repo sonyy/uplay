@@ -163,13 +163,16 @@ class VideoPlayerActivity : AppCompatActivity() {
             toggleOrientation()
         }
         binding.btnQuality.setOnClickListener { showQualityPicker() }
+        binding.btnSubtitle.setOnClickListener { showSubtitlePicker() }
         // Quality hides/shows with the controller: in fullscreen it auto-hides like
         // play/pause/seek instead of floating over the video.
         binding.playerView.setControllerVisibilityListener(object : androidx.media3.ui.PlayerView.ControllerVisibilityListener {
             override fun onVisibilityChanged(visibility: Int) {
+                val show = visibility == android.view.View.VISIBLE
                 binding.btnQuality.visibility =
-                    if (visibility == android.view.View.VISIBLE && qualityOptions.isNotEmpty())
-                        android.view.View.VISIBLE else android.view.View.GONE
+                    if (show && qualityOptions.isNotEmpty()) android.view.View.VISIBLE else android.view.View.GONE
+                binding.btnSubtitle.visibility =
+                    if (show && subtitleOptions.isNotEmpty()) android.view.View.VISIBLE else android.view.View.GONE
             }
         })
 
@@ -372,6 +375,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 return@launch
             }
             subtitleOptions = bundle.subtitles
+            if (subtitleOptions.isNotEmpty()) binding.btnSubtitle.visibility = android.view.View.VISIBLE
             selectedSubtitleIndex = statePrefs.getInt("subtitleIndex", -1)
                 .takeIf { it in subtitleOptions.indices } ?: -1
             qualityOptions = buildQualityOptions(bundle)
@@ -552,6 +556,23 @@ class VideoPlayerActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun showSubtitlePicker() {
+        val exo = player ?: return
+        if (subtitleOptions.isEmpty()) return
+        val labels = (listOf("Mati") + subtitleOptions.map { it.label }).toTypedArray()
+        val checked = (selectedSubtitleIndex + 1).coerceIn(0, labels.lastIndex)
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Subtitle")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                selectedSubtitleIndex = which - 1
+                statePrefs.edit().putInt("subtitleIndex", selectedSubtitleIndex).apply()
+                applySavedSubtitleChoice(exo)
+                dialog.dismiss()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
     private fun reportVideoFailure(reason: String) {
         val sb = StringBuilder()
         sb.appendLine("Uplay crash report")
@@ -576,7 +597,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             ?: o.locale?.let { runCatching { java.util.Locale.forLanguageTag(it).getDisplayLanguage(java.util.Locale.ENGLISH) }.getOrNull() }
                 ?.takeIf { it.isNotBlank() && !it.equals("und", true) }
         val type = o.trackType?.takeIf { it.isNotBlank() }
-        return listOfNotNull(lang, type?.let { "($it)" }).joinToString(" ").ifBlank { o.label }
+        return listOfNotNull(lang, type?.let { "($it)" }).joinToString(" ").ifBlank { "Default" }
     }
 
     private fun fail(reason: String = "Stream video tidak tersedia") {
