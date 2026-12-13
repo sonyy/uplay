@@ -32,6 +32,22 @@ object SaveFolder {
         return MediaStoreSaver.writeDefault(context, src, displayName, mimeType)
     }
 
+    /**
+     * Write into a specific playlist's folder tree (folder-linked playlists).
+     * Returns the written file's content URI string for the entry's localUri,
+     * or a plain path when the tree resolves to a real file.
+     */
+    fun writeToTree(
+        context: Context,
+        treeUri: Uri,
+        src: File,
+        displayName: String,
+        mimeType: String
+    ): String {
+        val written = writeViaSaf(context, treeUri, src, displayName, mimeType)
+        return written.absolutePath
+    }
+
     private fun writeViaSaf(
         context: Context,
         treeUri: Uri,
