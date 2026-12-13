@@ -271,6 +271,16 @@ object PlaylistStore {
         _activeFlow.value
     }
 
+    /** Remember which playlist the user is browsing so reopening the screen lands there. */
+    fun setActivePlaylistId(context: Context, playlistId: String) = synchronized(lock) {
+        if (!loaded) load(context)
+        if (_activeFlow.value == playlistId) return@synchronized
+        val (main, current, others) = loadLocked(context)
+        if (playlistId != MAIN_ID && others.none { it.id == playlistId }) return@synchronized
+        persist(context, main, current, others, playlistId)
+        _activeFlow.value = playlistId
+    }
+
     fun findPlaylist(context: Context, playlistId: String): NamedPlaylist? = synchronized(lock) {
         if (!loaded) load(context)
         _playlistsFlow.value.firstOrNull { it.id == playlistId }
