@@ -49,10 +49,6 @@ class MainActivity : AppCompatActivity() {
     private val historyDropdownHandler = Handler(Looper.getMainLooper())
     private val showHistoryRunnable = Runnable { tryShowHistoryDropDown() }
 
-    // First dropdown row is the clear-history action. It is matched by position (row 0),
-    // never by text, so it can never be pasted into the query field.
-    private val clearHistoryLabel = "Clear"
-    private var historyDropdownActive = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -350,16 +346,6 @@ class MainActivity : AppCompatActivity() {
         binding.etQuery.threshold = 1
         binding.etQuery.setOnItemClickListener { parent, _, position, _ ->
             val value = parent.getItemAtPosition(position)?.toString().orEmpty()
-            if (historyDropdownActive && position == 0) {
-                // AutoCompleteTextView fills the row into the field BEFORE this listener
-                // runs, so matching by text is too late. Position in history mode is the
-                // reliable signal, and we undo the fill right away.
-                clearSearchHistoryFromDropdown()
-                historyDropdownActive = false
-                binding.etQuery.setText("")
-                binding.etQuery.setSelection(0)
-                return@setOnItemClickListener
-            }
             if (value.isNotBlank()) {
                 binding.etQuery.setText(value)
                 binding.etQuery.setSelection(value.length)
@@ -373,10 +359,7 @@ class MainActivity : AppCompatActivity() {
             updateClearButtonVisibility()
             binding.etQuery.requestFocus()
         }
-        binding.btnClearQuery.setOnLongClickListener {
-            clearSearchHistoryFromDropdown()
-            true
-        }
+        binding.btnClearQuery.setOnLongClickListener { true }
         updateClearButtonVisibility()
         binding.etQuery.setOnFocusChangeListener { _, hasFocus ->
             if (hasFocus) showHistoryOnFocusIfEmpty()
@@ -400,7 +383,6 @@ class MainActivity : AppCompatActivity() {
                         runCatching { Extractor.getSearchSuggestions(q) }.getOrDefault(emptyList())
                     }
                     if (q == binding.etQuery.text?.toString()?.trim().orEmpty() && suggestions.isNotEmpty() && binding.etQuery.hasFocus()) {
-                        historyDropdownActive = false
                         val adapterSug = ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, suggestions)
                         binding.etQuery.setAdapter(adapterSug)
                         binding.etQuery.showDropDown()
@@ -416,42 +398,8 @@ class MainActivity : AppCompatActivity() {
         if (!binding.etQuery.text.isNullOrEmpty()) return
         val history = HistoryStore.getSearchHistory(this)
         if (history.isEmpty()) return
-        historyDropdownActive = true
-        val rows = listOf(clearHistoryLabel) + history
-        val adapterSug = object : ArrayAdapter<String>(this, android.R.layout.simple_dropdown_item_1line, rows) {
-            // Never filter history rows: AutoCompleteTextView's default filter + threshold=1
-            // silently refuses showDropDown() on an empty field, which is exactly the
-            // history case. With no filtering, every row always passes.
-            override fun getFilter(): android.widget.Filter = object : android.widget.Filter() {
-                override fun performFiltering(constraint: CharSequence?): FilterResults =
-                    FilterResults().apply {
-                        values = rows
-                        count = rows.size
-                    }
-
-                @Suppress("UNCHECKED_CAST")
-                override fun publishResults(constraint: CharSequence?, results: FilterResults?) {
-                    notifyDataSetChanged()
-                }
-            }
-
-            override fun getDropDownView(position: Int, convertView: android.view.View?, parent: android.view.ViewGroup): android.view.View {
-                if (position == 0) {
-                    val row = layoutInflater.inflate(R.layout.item_clear_history, parent, false)
-                    (row as? android.widget.LinearLayout)?.getChildAt(0)?.let { child ->
-                        val tv = child as? android.widget.TextView
-                        if (tv != null) tv.paint.flags = tv.paint.flags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
-                    }
-                    return row
-                }
-                return super.getDropDownView(position, convertView, parent)
-            }
-
-            override fun getView(position: Int, convertView: android.view.View?, parent: android.view.ViewGroup): android.view.View =
-                getDropDownView(position, convertView, parent)
-        }
+        val adapterSug = ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, history)
         binding.etQuery.setAdapter(adapterSug)
-        binding.etQuery.threshold = 0
         // adjustResize relayouts the window when the IME opens, which can dismiss the popup.
         // Show now and again shortly after so history appears as soon as the keyboard is up.
         historyDropdownHandler.removeCallbacks(showHistoryRunnable)
@@ -467,8 +415,6 @@ class MainActivity : AppCompatActivity() {
         try {
             binding.etQuery.showDropDown()
         } catch (_: Exception) {
-        } finally {
-            binding.etQuery.threshold = 1
         }
     }
 
