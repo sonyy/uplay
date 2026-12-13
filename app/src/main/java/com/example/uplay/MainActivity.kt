@@ -217,7 +217,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onPlayVideo(item: VideoItem) {
-        if (PlaybackStateHolder.state.value.isPlaying) AudioStreamPlayerFacade.pause(this)
+        AudioStreamPlayerFacade.yieldToVideo(this)
         startActivity(Intent(this, VideoPlayerActivity::class.java).apply {
             putExtra(VideoPlayerActivity.EXTRA_PAGE_URL, item.url)
             putExtra(VideoPlayerActivity.EXTRA_TITLE, item.name)

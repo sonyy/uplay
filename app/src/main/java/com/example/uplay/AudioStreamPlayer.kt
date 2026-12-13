@@ -44,6 +44,14 @@ object AudioStreamPlayerFacade {
         context.startService(intent)
     }
 
+    // Video is about to start: cancel any pending audio load and keep the audio paused so
+    // the two players never overlap.
+    fun yieldToVideo(context: Context) {
+        send(context, Intent(context, ExoPlaybackService::class.java).apply {
+            action = ExoPlaybackService.ACTION_YIELD_TO_VIDEO
+        })
+    }
+
     fun pause(context: Context) {
         context.startService(Intent(context, ExoPlaybackService::class.java).apply { action = ExoPlaybackService.ACTION_PAUSE })
     }

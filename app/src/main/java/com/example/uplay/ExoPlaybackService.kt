@@ -78,6 +78,7 @@ class ExoPlaybackService : Service() {
         const val ACTION_PLAY_INDEX = "com.example.uplay.playback.PLAY_INDEX"
         const val ACTION_PLAY_URL = "com.example.uplay.playback.PLAY_URL"
         const val ACTION_PAUSE = "com.example.uplay.playback.PAUSE"
+        const val ACTION_YIELD_TO_VIDEO = "com.example.uplay.playback.YIELD_TO_VIDEO"
         const val ACTION_RESUME = "com.example.uplay.playback.RESUME"
         const val ACTION_TOGGLE = "com.example.uplay.playback.TOGGLE"
         const val ACTION_NEXT = "com.example.uplay.playback.NEXT"
@@ -270,6 +271,26 @@ class ExoPlaybackService : Service() {
         } else if (state == Player.STATE_ENDED) {
             scheduleAdvance()
         }
+    }
+
+    // The video player is taking over all media. Cancel in-flight resolves/advances so a
+    // pending audio load cannot start under the video, pause the loaded track, and do not
+    // resume on our own. The queue/entry stays intact for a later manual play.
+    private fun yieldForVideo() {
+        currentGen = ++playGeneration
+        advanceScheduled = false
+        abandonAudioFocus()
+        val player = exoPlayer
+        if (player == null || player.mediaItemCount == 0) {
+            paused = false
+            stopForegroundCompat()
+            stopSelf()
+            return
+        }
+        player.pause()
+        paused = true
+        publishState(isLoading = false, isPlaying = false, isPaused = true)
+        syncSession(PlaybackState.STATE_PAUSED)
     }
 
     private fun pausePlaybackInternal() {
@@ -477,6 +498,7 @@ class ExoPlaybackService : Service() {
                 playIndex(idx, url)
             }
             ACTION_PAUSE -> pausePlaybackInternal()
+            ACTION_YIELD_TO_VIDEO -> yieldForVideo()
             ACTION_RESUME -> resumePlaybackInternal()
             ACTION_TOGGLE -> togglePlaybackInternal()
             ACTION_NEXT -> playNext()
