@@ -212,12 +212,12 @@ class HistoryAdapter(
             val task = items[position]
             val pct2 = if (task.totalBytes > 0) ((task.bytesDownloaded * 100) / task.totalBytes).toInt().coerceIn(0, 100) else -1
             val stateColor2 = when (task.state) {
-                com.example.uplay.download.DownloadState.COMPLETED -> 0xFF4CAF50
-                com.example.uplay.download.DownloadState.FAILED -> 0xFFF44336
-                com.example.uplay.download.DownloadState.DOWNLOADING, com.example.uplay.download.DownloadState.CONVERTING -> 0xFF2196F3
-                com.example.uplay.download.DownloadState.PAUSED -> 0xFFFF9800
-                com.example.uplay.download.DownloadState.QUEUED -> 0xFF9E9E9E
-                com.example.uplay.download.DownloadState.CANCELED -> 0xFF757575
+                com.example.uplay.download.DownloadState.COMPLETED -> 0xFFFFFFFF
+                com.example.uplay.download.DownloadState.FAILED -> 0xFFBDBDBD
+                com.example.uplay.download.DownloadState.DOWNLOADING, com.example.uplay.download.DownloadState.CONVERTING -> 0xFFE0E0E0
+                com.example.uplay.download.DownloadState.PAUSED -> 0xFF616161
+                com.example.uplay.download.DownloadState.QUEUED -> 0xFF616161
+                com.example.uplay.download.DownloadState.CANCELED -> 0xFF616161
             }
             val progressText2 = when (task.state) {
                 com.example.uplay.download.DownloadState.COMPLETED -> "Selesai"
@@ -287,12 +287,12 @@ class HistoryAdapter(
         } else -1
         
         val stateColor = when (task.state) {
-            com.example.uplay.download.DownloadState.COMPLETED -> 0xFF4CAF50
-            com.example.uplay.download.DownloadState.FAILED -> 0xFFF44336
-            com.example.uplay.download.DownloadState.DOWNLOADING, com.example.uplay.download.DownloadState.CONVERTING -> 0xFF2196F3
-            com.example.uplay.download.DownloadState.PAUSED -> 0xFFFF9800
-            com.example.uplay.download.DownloadState.QUEUED -> 0xFF9E9E9E
-            com.example.uplay.download.DownloadState.CANCELED -> 0xFF757575
+            com.example.uplay.download.DownloadState.COMPLETED -> 0xFFFFFFFF
+            com.example.uplay.download.DownloadState.FAILED -> 0xFFBDBDBD
+            com.example.uplay.download.DownloadState.DOWNLOADING, com.example.uplay.download.DownloadState.CONVERTING -> 0xFFE0E0E0
+            com.example.uplay.download.DownloadState.PAUSED -> 0xFF616161
+            com.example.uplay.download.DownloadState.QUEUED -> 0xFF616161
+            com.example.uplay.download.DownloadState.CANCELED -> 0xFF616161
         }
         
         val progressText = when (task.state) {

@@ -4,13 +4,13 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#101114">
+    android:background="#000000">
 
     <androidx.appcompat.widget.Toolbar
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="#181A20"
+        android:background="#000000"
         android:theme="@style/ThemeOverlay.AppCompat.Dark.ActionBar"
         android:title="Playlist" />
 
@@ -96,7 +96,7 @@
             android:layout_marginStart="8dp"
             android:text="Hapus semua"
             android:textSize="12sp"
-            android:backgroundTint="#374151"
+            android:backgroundTint="#FFFFFF"
             android:textColor="#FFFFFF" />
     </LinearLayout>
 
