@@ -167,6 +167,11 @@ class VideoPlayerActivity : AppCompatActivity() {
         binding.btnAudio.setOnClickListener { showAudioPicker() }
         // Quality hides/shows with the controller: in fullscreen it auto-hides like
         // play/pause/seek instead of floating over the video.
+        // The gear/overflow menu (Sound, speed, ...) is unused here; hide its button so
+        // fullscreen stays clean. Audio language lives on the Audio button instead.
+        binding.playerView.findViewById<android.view.View>(
+            androidx.media3.ui.R.id.exo_overflow_show
+        )?.visibility = android.view.View.GONE
         binding.playerView.setControllerVisibilityListener(object : androidx.media3.ui.PlayerView.ControllerVisibilityListener {
             override fun onVisibilityChanged(visibility: Int) {
                 val show = visibility == android.view.View.VISIBLE
@@ -520,8 +525,6 @@ class VideoPlayerActivity : AppCompatActivity() {
             val idx = qualityOptions.indexOfFirst { it.height == target }
             if (idx >= 0) idx + 1 else 0
         }
-        val audioLabels = audioOptions.map { audioLanguageLabel(it) }.toMutableList()
-        val checkedAudio = audioOptions.indexOfFirst { it.url == currentAudioUrl }.coerceAtLeast(0)
 
         fun applyAndDismiss() {
             val picked = pickedQuality() ?: return
@@ -544,14 +547,8 @@ class VideoPlayerActivity : AppCompatActivity() {
             .setSingleChoiceItems(videoLabels.toTypedArray(), checkedVideo) { dialog, which ->
                 selectedQualityHeight = if (which == 0) -1 else qualityOptions[which - 1].height
                 statePrefs.edit().putInt("qualityHeight", selectedQualityHeight).apply()
-                if (audioOptions.size > 1) {
-                    // continue to the language step instead of closing
-                    dialog.dismiss()
-                    showAudioLanguagePicker(exo, checkedAudio) { applyAndDismiss() }
-                } else {
-                    applyAndDismiss()
-                    dialog.dismiss()
-                }
+                applyAndDismiss()
+                dialog.dismiss()
             }
             .setNegativeButton("Batal", null)
             .show()
