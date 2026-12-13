@@ -48,6 +48,7 @@ class PlaylistActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         intent.getStringExtra(EXTRA_PLAYLIST_ID)?.takeIf { it.isNotBlank() }?.let { selectedPlaylistId = it }
+            ?: run { selectedPlaylistId = PlaylistStore.activePlaylistId(this) }
         importFolderLauncher = registerForActivityResult(
             ActivityResultContracts.StartActivityForResult()
         ) { result ->
@@ -258,6 +259,7 @@ class PlaylistActivity : AppCompatActivity() {
                 }
                 val chosen = sorted.getOrNull(position) ?: return
                 selectedPlaylistId = chosen.id
+                PlaylistStore.setActivePlaylistId(this@PlaylistActivity, chosen.id)
                 renderPlaylist()
             }
 
