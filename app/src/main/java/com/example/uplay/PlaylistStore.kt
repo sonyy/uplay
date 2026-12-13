@@ -90,7 +90,7 @@ object PlaylistStore {
     private const val KEY_STATE = "state_v2"
 
     const val MAIN_ID = "main"
-    const val MAIN_DEFAULT_NAME = "Main Playlist"
+    const val MAIN_DEFAULT_NAME = "____main playlist"
 
     private val lock = Any()
 
