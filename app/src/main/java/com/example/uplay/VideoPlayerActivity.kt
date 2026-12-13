@@ -48,6 +48,8 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var mediaSession: MediaSession? = null
     private var audioManager: AudioManager? = null
     private var focusPausedByExternal = false
+    private var playingLocalFile = false
+    private var fellBackToStream = false
 
     // Same yield rule as the audio service: losing focus is a hard pause that never resumes
     // automatically, so a call or another media app always wins while the video is open.
@@ -96,6 +98,19 @@ class VideoPlayerActivity : AppCompatActivity() {
         exo.playWhenReady = focusGranted
         exo.addListener(object : androidx.media3.common.Player.Listener {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                // A stale/unreadable local copy (scoped storage, deleted file) must not stop
+                // playback while the original stream is still reachable.
+                if (playingLocalFile && !fellBackToStream && pageUrl != null) {
+                    fellBackToStream = true
+                    playingLocalFile = false
+                    Toast.makeText(
+                        this@VideoPlayerActivity,
+                        "File lokal tidak bisa diakses, memakai stream.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    resolveAndPlay(exo, pageUrl)
+                    return
+                }
                 Toast.makeText(
                     this@VideoPlayerActivity,
                     "Video gagal diputar (${error.errorCodeName}).",
@@ -105,11 +120,16 @@ class VideoPlayerActivity : AppCompatActivity() {
         })
 
         when {
-            localUri != null -> {
+            localUri != null && localReadable(localUri) -> {
+                playingLocalFile = true
                 exo.setMediaItem(MediaItem.fromUri(Uri.parse(localUri)))
                 exo.prepare()
             }
-            else -> pageUrl?.let { resolveAndPlay(exo, it) }
+            pageUrl != null -> resolveAndPlay(exo, pageUrl)
+            else -> {
+                Toast.makeText(this, "File lokal tidak bisa diakses", Toast.LENGTH_SHORT).show()
+                finish()
+            }
         }
     }
 
@@ -202,6 +222,16 @@ class VideoPlayerActivity : AppCompatActivity() {
         focusPausedByExternal = false
         runCatching { audioManager?.abandonAudioFocusRequest(buildFocusRequest()) }
     }
+
+    private fun localReadable(raw: String): Boolean = runCatching {
+        val uri = Uri.parse(raw)
+        if (uri.scheme == "file") {
+            val path = uri.path ?: return false
+            java.io.File(path).canRead()
+        } else {
+            contentResolver.openFileDescriptor(uri, "r")?.use { true } ?: false
+        }
+    }.getOrDefault(false)
 
     private fun resolveAndPlay(exo: ExoPlayer, pageUrl: String) {
         lifecycleScope.launch {
