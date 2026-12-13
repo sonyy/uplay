@@ -416,7 +416,13 @@ class MainActivity : AppCompatActivity() {
         val adapterSug = object : ArrayAdapter<String>(this, android.R.layout.simple_dropdown_item_1line, rows) {
             override fun getView(position: Int, convertView: android.view.View?, parent: android.view.ViewGroup): android.view.View {
                 if (position == 0) {
-                    return layoutInflater.inflate(R.layout.item_clear_history, parent, false)
+                    val row = layoutInflater.inflate(R.layout.item_clear_history, parent, false)
+                    // Underline only the word itself, like a text link.
+                    (row as? android.widget.LinearLayout)?.getChildAt(0)?.let { child ->
+                        val tv = child as? android.widget.TextView
+                        if (tv != null) tv.paint.flags = tv.paint.flags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
+                    }
+                    return row
                 }
                 return super.getView(position, convertView, parent)
             }

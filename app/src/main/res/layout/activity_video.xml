@@ -14,6 +14,21 @@
         app:show_subtitle_button="true"
         app:use_controller="true" />
 
+    <ImageButton
+        android:id="@+id/btnSubtitle"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="128dp"
+        android:layout_marginBottom="72dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="Subtitle"
+        android:src="@drawable/ic_subtitle"
+        android:scaleType="fitCenter"
+        android:padding="10dp"
+        android:visibility="gone"
+        app:tint="#E3E3E3" />
+
     <TextView
         android:id="@+id/btnQuality"
         android:layout_width="wrap_content"
