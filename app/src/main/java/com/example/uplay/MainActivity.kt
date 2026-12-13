@@ -419,6 +419,22 @@ class MainActivity : AppCompatActivity() {
         historyDropdownActive = true
         val rows = listOf(clearHistoryLabel) + history
         val adapterSug = object : ArrayAdapter<String>(this, android.R.layout.simple_dropdown_item_1line, rows) {
+            // Never filter history rows: AutoCompleteTextView's default filter + threshold=1
+            // silently refuses showDropDown() on an empty field, which is exactly the
+            // history case. With no filtering, every row always passes.
+            override fun getFilter(): android.widget.Filter = object : android.widget.Filter() {
+                override fun performFiltering(constraint: CharSequence?): FilterResults =
+                    FilterResults().apply {
+                        values = rows
+                        count = rows.size
+                    }
+
+                @Suppress("UNCHECKED_CAST")
+                override fun publishResults(constraint: CharSequence?, results: FilterResults?) {
+                    notifyDataSetChanged()
+                }
+            }
+
             override fun getDropDownView(position: Int, convertView: android.view.View?, parent: android.view.ViewGroup): android.view.View {
                 if (position == 0) {
                     val row = layoutInflater.inflate(R.layout.item_clear_history, parent, false)
@@ -435,6 +451,7 @@ class MainActivity : AppCompatActivity() {
                 getDropDownView(position, convertView, parent)
         }
         binding.etQuery.setAdapter(adapterSug)
+        binding.etQuery.threshold = 0
         // adjustResize relayouts the window when the IME opens, which can dismiss the popup.
         // Show now and again shortly after so history appears as soon as the keyboard is up.
         historyDropdownHandler.removeCallbacks(showHistoryRunnable)
@@ -450,6 +467,8 @@ class MainActivity : AppCompatActivity() {
         try {
             binding.etQuery.showDropDown()
         } catch (_: Exception) {
+        } finally {
+            binding.etQuery.threshold = 1
         }
     }
 
