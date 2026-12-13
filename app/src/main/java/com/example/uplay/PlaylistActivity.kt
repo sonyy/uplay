@@ -496,7 +496,7 @@ class PlaylistActivity : AppCompatActivity() {
     }
 
     private fun openVideo(entry: PlaylistEntry) {
-        if (PlaybackStateHolder.state.value.isPlaying) AudioStreamPlayerFacade.pause(this)
+        AudioStreamPlayerFacade.yieldToVideo(this)
         val intent = Intent(this, VideoPlayerActivity::class.java).apply {
             putExtra(VideoPlayerActivity.EXTRA_TITLE, entry.title)
             // Always carry the page URL so the player can fall back to streaming when the
