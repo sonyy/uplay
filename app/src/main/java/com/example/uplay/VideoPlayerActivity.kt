@@ -356,6 +356,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             }
             exo.setMediaSource(buildSource(factory, currentVideoUrl!!, currentAudioUrl))
             exo.prepare()
+            applySavedSubtitleChoice(exo)
         }
     }
 
@@ -368,19 +369,36 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun mediaItemWithSubtitle(videoUrl: String, subtitle: SubtitleOption?): MediaItem {
+    // All tracks go on the item; the built-in dialog can only list what the player
+    // actually sees. Selecting one stays a track-selection change, never a rebuild.
+    private fun mediaItemWithSubtitles(videoUrl: String): MediaItem {
         val builder = MediaItem.fromUri(videoUrl).buildUpon()
-        if (subtitle != null) {
+        if (subtitleOptions.isNotEmpty()) {
             builder.setSubtitleConfigurations(
-                listOf(
-                    MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle.url))
-                        .setMimeType(subtitleMime(subtitle.url))
-                        .setLanguage(subtitle.languageCode ?: "und")
+                subtitleOptions.map { sub ->
+                    MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
+                        .setMimeType(subtitleMime(sub.url))
+                        .setLanguage(sub.languageCode ?: "und")
+                        .setLabel(sub.label)
                         .build()
-                )
+                }
             )
         }
         return builder.build()
+    }
+
+    private fun applySavedSubtitleChoice(exo: ExoPlayer) {
+        if (subtitleOptions.isEmpty()) return
+        val chosen = subtitleOptions.getOrNull(selectedSubtitleIndex)
+        val params = exo.trackSelectionParameters.buildUpon()
+        if (chosen == null) {
+            params.setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true)
+        } else {
+            params.setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false)
+            val lang = chosen.languageCode
+            if (!lang.isNullOrBlank()) params.setPreferredTextLanguages(lang) else params.setPreferredTextLanguages()
+        }
+        exo.trackSelectionParameters = params.build()
     }
 
     private fun buildSource(
@@ -388,8 +406,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         videoUrl: String,
         audioUrl: String?,
     ): androidx.media3.exoplayer.source.MediaSource {
-        val subtitle = subtitleOptions.getOrNull(selectedSubtitleIndex)
-        val videoSource = factory.createMediaSource(mediaItemWithSubtitle(videoUrl, subtitle))
+        val videoSource = factory.createMediaSource(mediaItemWithSubtitles(videoUrl))
         if (audioUrl.isNullOrBlank()) return videoSource
         return MergingMediaSource(videoSource, factory.createMediaSource(MediaItem.fromUri(audioUrl)))
     }
