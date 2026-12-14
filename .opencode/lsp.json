@@ -1,0 +1,6 @@
+{
+  "lsp": {
+    "kotlin-ls": { "disabled": true },
+    "jdtls": { "disabled": true }
+  }
+}

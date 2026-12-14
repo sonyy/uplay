@@ -70,6 +70,9 @@ object AudioPrefetcher {
     fun prefetch(context: Context, entry: PlaylistEntry) {
         if (entry.videoUrl.isBlank()) return
         if (isLocalEntry(entry)) return
+        // Folder-linked playlists download into their own folder via the add flow;
+        // prefetching here would land a duplicate in the Settings folder.
+        if (folderLinkedDestinationForEntry(context, entry) == AudioDownloadDestination.PLAYLIST_FOLDER) return
         val app = context.applicationContext
         if (!NetworkPolicy.shouldAutoDownload(enabled, NetworkPolicy.isUnmetered(app))) return
         if (AudioCache.isCached(app, entry)) return
@@ -80,6 +83,7 @@ object AudioPrefetcher {
         if (!enabled) return
         PlaylistStore.entries(context.applicationContext)
             .filter { it.videoUrl.isNotBlank() }
+            .filter { folderLinkedDestinationForEntry(context, it) != AudioDownloadDestination.PLAYLIST_FOLDER }
             .forEach { prefetch(context, it) }
     }
 
