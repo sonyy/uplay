@@ -170,6 +170,26 @@ fun queuePrevIndex(current: Int, size: Int): Int {
     return if (current <= 0) size - 1 else current - 1
 }
 
+enum class RowPlayback { PLAYING, PAUSED, LOADING, IDLE }
+
+fun rowPlaybackFor(entryVideoUrl: String, st: PlaybackUiState): RowPlayback {
+    if (st.videoUrl == null || entryVideoUrl != st.videoUrl) return RowPlayback.IDLE
+    return when {
+        st.isLoading -> RowPlayback.LOADING
+        st.isPlaying -> RowPlayback.PLAYING
+        st.isPaused || st.error != null -> RowPlayback.PAUSED
+        else -> RowPlayback.IDLE
+    }
+}
+
+enum class RowTapAction { RESUME_CURRENT, PAUSE_CURRENT, RESTART_TRACK }
+
+fun rowTapAction(play: RowPlayback): RowTapAction = when (play) {
+    RowPlayback.PLAYING, RowPlayback.LOADING -> RowTapAction.PAUSE_CURRENT
+    RowPlayback.PAUSED -> RowTapAction.RESUME_CURRENT
+    RowPlayback.IDLE -> RowTapAction.RESTART_TRACK
+}
+
 enum class AudioDownloadDestination { PLAYLIST_FOLDER, SETTINGS_LOCATION }
 
 fun audioDownloadDestination(playlist: NamedPlaylist): AudioDownloadDestination =

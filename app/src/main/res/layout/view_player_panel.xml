@@ -24,6 +24,36 @@
         android:gravity="center_vertical">
 
         <LinearLayout
+            android:id="@+id/panelEqBars"
+            android:layout_width="14dp"
+            android:layout_height="16dp"
+            android:layout_marginEnd="8dp"
+            android:gravity="bottom"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <View
+                android:id="@+id/panelEqBar1"
+                android:layout_width="2dp"
+                android:layout_height="10dp"
+                android:layout_marginEnd="2dp"
+                android:background="#E3E3E3" />
+
+            <View
+                android:id="@+id/panelEqBar2"
+                android:layout_width="2dp"
+                android:layout_height="16dp"
+                android:layout_marginEnd="2dp"
+                android:background="#E3E3E3" />
+
+            <View
+                android:id="@+id/panelEqBar3"
+                android:layout_width="2dp"
+                android:layout_height="6dp"
+                android:background="#E3E3E3" />
+        </LinearLayout>
+
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"

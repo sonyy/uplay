@@ -266,7 +266,7 @@ class HistoryAdapter(
                 }
             }
             com.example.uplay.download.DownloadState.COMPLETED -> {
-                holder.progressBar.visibility = View.VISIBLE
+                holder.progressBar.visibility = View.GONE
                 holder.progressBar.isIndeterminate = false
                 holder.progressBar.progress = 100
             }

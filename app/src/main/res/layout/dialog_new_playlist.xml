@@ -6,15 +6,29 @@
     android:orientation="vertical"
     android:padding="16dp">
 
+    <!-- ponytail: @android:drawable/ic_menu_agenda is the only public folder-ish
+         framework drawable (agenda/folder glyph); no @drawable/ic_folder exists
+         in this app or in appcompat/material AARs. Swap src when a vector folder
+         becomes owned. Integrator: wire btnBrowse to ACTION_OPEN_DOCUMENT_TREE,
+         then FolderBrowseSupport.specFromTreeUri(...) -> createLinkedPlaylist. -->
     <ImageButton
         android:id="@+id/btnBrowse"
         android:layout_width="48dp"
         android:layout_height="48dp"
         android:layout_gravity="center_horizontal"
-        android:layout_marginBottom="12dp"
+        android:layout_marginBottom="4dp"
         android:background="?attr/selectableItemBackgroundBorderless"
-        android:contentDescription="Browse folder atau file"
-        android:src="@android:drawable/ic_menu_manage" />
+        android:contentDescription="Pilih folder untuk playlist ini"
+        android:src="@android:drawable/ic_menu_agenda" />
+
+    <TextView
+        android:id="@+id/tvBrowseHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        android:gravity="center"
+        android:text="Ketuk folder untuk menautkan playlist ke folder ini (sinkron otomatis)"
+        android:textSize="12sp" />
 
     <EditText
         android:id="@+id/etName"

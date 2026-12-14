@@ -261,8 +261,8 @@ class DownloadService : Service() {
                         appCtx,
                         partFile,
                         sanitizeBase(task.title),
-                        bitrateKbps = 192
-                    ) { p ->
+                        bitrateKbps = 192,
+                        onProgress = { p ->
                         if (rt.cancelRequested) throw CancelledDownloadException()
                         task.message = p.message
                         val now = System.currentTimeMillis()
@@ -272,6 +272,7 @@ class DownloadService : Service() {
                         }
                         notifyTask(task)
                     }
+                    )
                 } catch (e: Exception) {
                     if (e is CancelledDownloadException) throw e
                     throw IOException("Konversi gagal, file unduhan utuh. Ketuk Coba lagi untuk melanjutkan konversi tanpa download ulang.", e)

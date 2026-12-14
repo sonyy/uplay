@@ -10,9 +10,37 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@android:color/black"
-        app:show_buffering="when_playing"
+        app:show_buffering="never"
         app:show_subtitle_button="false"
         app:use_controller="true" />
+
+    <!-- Wireframe B/W loading overlay: shown until first rendered frame, then gone.
+         Non-clickable so player touches pass straight through. -->
+    <FrameLayout
+        android:id="@+id/loadingOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:focusable="false">
+
+        <ProgressBar
+            android:id="@+id/bufferingSpinner"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_gravity="center"
+            android:indeterminate="true"
+            android:indeterminateTint="@android:color/white" />
+
+        <TextView
+            android:id="@+id/bufferingLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:layout_marginTop="64dp"
+            android:text="Memuat video…"
+            android:textColor="@android:color/white"
+            android:textSize="13sp" />
+    </FrameLayout>
 
     <ImageButton
         android:id="@+id/btnSubtitle"
