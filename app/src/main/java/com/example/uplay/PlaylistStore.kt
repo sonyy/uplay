@@ -56,7 +56,8 @@ data class NamedPlaylist(
     val entries: List<PlaylistEntry>,
     val currentIndex: Int = -1,
     val sourceUri: String? = null,
-    val sourceDocId: String? = null
+    val sourceDocId: String? = null,
+    val sortMode: String = "auto"
 ) {
     // Kept here so merge math is unit-testable without Android/SAF.
     fun syncedEntries(fresh: List<PlaylistEntry>): List<PlaylistEntry> {
@@ -211,7 +212,8 @@ object PlaylistStore {
             entries = parseEntries(obj.optJSONArray("entries")),
             currentIndex = obj.optInt("currentIndex", -1),
             sourceUri = obj.optString("sourceUri").takeIf { it.isNotBlank() && it != "null" },
-            sourceDocId = obj.optString("sourceDocId").takeIf { it.isNotBlank() && it != "null" }
+            sourceDocId = obj.optString("sourceDocId").takeIf { it.isNotBlank() && it != "null" },
+            sortMode = obj.optString("sortMode", "auto")
         )
     }
 
@@ -242,13 +244,16 @@ object PlaylistStore {
     // ponytail: queue index lives on each playlist's currentIndex (main's synced to
     // _currentFlow for legacy display). One active id is enough — no playback session object.
     private fun persist(context: Context, main: NamedPlaylist, current: Int, others: List<NamedPlaylist>, activeId: String = _activeFlow.value) {
-        // #152: keep every playlist's songs A-Z by title at rest, so display and
-        // playback queue order match the alphabetical expectation.
-        val (sortedMainEntries, remappedMainIndex) = sortedEntriesWithRemappedIndex(main.entries, current)
+        // #152/#155: A-Z by title only when sortMode == "auto". Manual drag
+        // sets sortMode = "manual" and preserves the user's order.
+        val (sortedMainEntries, remappedMainIndex) = if (main.sortMode == "auto")
+            sortedEntriesWithRemappedIndex(main.entries, current) else main.entries to current
         val sortedMain = main.copy(entries = sortedMainEntries)
         val sortedOthers = others.map { p ->
-            val (se, si) = sortedEntriesWithRemappedIndex(p.entries, p.currentIndex)
-            p.copy(entries = se, currentIndex = si)
+            if (p.sortMode == "auto") {
+                val (se, si) = sortedEntriesWithRemappedIndex(p.entries, p.currentIndex)
+                p.copy(entries = se, currentIndex = si)
+            } else p
         }
         val safeMainIndex = remappedMainIndex.coerceIn(-1, sortedMain.entries.lastIndex)
         val mainObj = JSONObject().apply {
@@ -256,6 +261,7 @@ object PlaylistStore {
             put("name", sortedMain.name.ifBlank { MAIN_DEFAULT_NAME })
             put("entries", JSONArray().also { arr -> sortedMain.entries.forEach { arr.put(it.toJson()) } })
             put("currentIndex", safeMainIndex)
+            put("sortMode", sortedMain.sortMode)
         }
         val othersArr = JSONArray()
         sortedOthers.filter { it.id != MAIN_ID }.forEach { p ->
@@ -266,6 +272,7 @@ object PlaylistStore {
                 put("currentIndex", p.currentIndex.coerceIn(-1, p.entries.lastIndex))
                 p.sourceUri?.let { put("sourceUri", it) }
                 p.sourceDocId?.let { put("sourceDocId", it) }
+                put("sortMode", p.sortMode)
             })
         }
         val safeActive = when {
@@ -733,6 +740,19 @@ object PlaylistStore {
         return true to removed
     }
 
+    fun setSortMode(context: Context, playlistId: String, mode: String) = synchronized(lock) {
+        if (mode != "auto" && mode != "manual") return@synchronized
+        val (main, current, others) = loadLocked(context)
+        if (playlistId == MAIN_ID) {
+            persist(context, main.copy(sortMode = mode), current, others)
+        } else {
+            val pIdx = others.indexOfFirst { it.id == playlistId }
+            if (pIdx < 0) return@synchronized
+            others[pIdx] = others[pIdx].copy(sortMode = mode)
+            persist(context, main, current, others)
+        }
+    }
+
     fun moveInPlaylist(context: Context, playlistId: String, from: Int, to: Int) = synchronized(lock) {
         moveInPlaylistLocked(context, playlistId, from, to)
     }
@@ -750,7 +770,7 @@ object PlaylistStore {
                 in minOf(from, to)..maxOf(from, to) -> if (from < to) cur - 1 else cur + 1
                 else -> cur
             }
-            persist(context, main.copy(entries = list), cur, others)
+            persist(context, main.copy(entries = list, sortMode = "manual"), cur, others)
             return
         }
         val pIdx = others.indexOfFirst { it.id == playlistId }
@@ -766,7 +786,7 @@ object PlaylistStore {
             in minOf(from, to)..maxOf(from, to) -> if (from < to) cur - 1 else cur + 1
             else -> cur
         }
-        others[pIdx] = p.copy(entries = list, currentIndex = cur)
+        others[pIdx] = p.copy(entries = list, currentIndex = cur, sortMode = "manual")
         persist(context, main, current, others)
     }
 
