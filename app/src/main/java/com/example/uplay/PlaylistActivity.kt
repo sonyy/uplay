@@ -75,6 +75,7 @@ class PlaylistActivity : AppCompatActivity() {
 
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        supportActionBar?.subtitle = "build ${BuildConfig.VERSION_NAME}"
         binding.toolbar.setNavigationOnClickListener { finish() }
 
         PlaylistStore.load(this)
