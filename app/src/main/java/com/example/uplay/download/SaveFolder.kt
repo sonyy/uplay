@@ -42,9 +42,10 @@ object SaveFolder {
         treeUri: Uri,
         src: File,
         displayName: String,
-        mimeType: String
+        mimeType: String,
+        docId: String? = null
     ): String {
-        val written = writeViaSaf(context, treeUri, src, displayName, mimeType)
+        val written = writeViaSaf(context, treeUri, src, displayName, mimeType, docId)
         return written.absolutePath
     }
 
@@ -53,10 +54,11 @@ object SaveFolder {
         treeUri: Uri,
         src: File,
         displayName: String,
-        mimeType: String
+        mimeType: String,
+        docId: String? = null
     ): File {
         val resolver: ContentResolver = context.contentResolver
-        val root = DocumentFile.fromTreeUri(context, treeUri)
+        val root = folderFor(context, treeUri, docId)
             ?: throw IOException("Folder pilihan tidak terbaca")
         val safeName = sanitize(displayName)
 
@@ -78,8 +80,14 @@ object SaveFolder {
             out.flush()
         } ?: throw IOException("Output stream null")
 
+        val rel = if (!docId.isNullOrBlank()) {
+            val r = docId.substringAfter("primary:", "").trim('/')
+            if (r.isBlank()) relativePathOfTree(treeUri) else r
+        } else relativePathOfTree(treeUri)
+        val fallbackDir = if (rel.isNullOrBlank()) android.os.Environment.getExternalStorageDirectory()
+            else java.io.File(android.os.Environment.getExternalStorageDirectory(), rel)
         return localFileForTree(context, treeUri, candidate)
-            ?: File("/storage/emulated/0/${relativePathOfTree(treeUri)}/$candidate")
+            ?: java.io.File(fallbackDir, candidate)
     }
 
     // Best-effort physical File for a SAF-created file (for history "open file" action).
@@ -90,6 +98,16 @@ object SaveFolder {
         val dir = if (rel.isBlank()) root else File(root, rel)
         val f = File(dir, fileName)
         return if (f.exists() && f.length() > 0L) f else f
+    }
+
+    // Resolve the target folder DocumentFile for a tree URI, optionally narrowed to a
+    // subfolder identified by its document id (folder-linked sub-playlists).
+    fun folderFor(context: Context, treeUri: Uri, docId: String?): DocumentFile? {
+        if (docId.isNullOrBlank()) return DocumentFile.fromTreeUri(context, treeUri)
+        return runCatching {
+            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+            DocumentFile.fromSingleUri(context, docUri)
+        }.getOrNull() ?: DocumentFile.fromTreeUri(context, treeUri)
     }
 
     // "Music/MyUplay" for primary:Music/MyUplay ; "" for primary root ; null for non-primary volumes.

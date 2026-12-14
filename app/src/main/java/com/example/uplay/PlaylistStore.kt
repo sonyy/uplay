@@ -79,35 +79,82 @@ data class NamedPlaylist(
 }
 
 /**
- * Download this entry's audio into the playlist's own folder (folder-linked playlists
- * only), so the folder sync picks it up as a real file. Runs on the caller's IO scope;
- * returns the written path, or null when there is nothing to download (already local,
- * no folder, or the network is gated off).
+ * Download this entry's audio. Folder-linked playlists write into the playlist's own folder
+ * (sourceUri) so folder sync keeps it as a real file; plain playlists fall back to the
+ * Settings save location. Runs on the caller's IO scope; returns the written path, or
+ * null when there is nothing to download (already local or the network is gated off).
  */
 suspend fun downloadAudioIntoPlaylistFolder(
     context: android.content.Context,
     playlistId: String,
     entry: PlaylistEntry
 ): String? {
-    if (entry.videoUrl.isBlank() || entry.videoUrl.startsWith("content://")) return null
-    if (!entry.localPath.isNullOrBlank() || !entry.localUri.isNullOrBlank()) return null
+    if (entry.videoUrl.isBlank()) return null
     val playlist = PlaylistStore.playlists(context).firstOrNull { it.id == playlistId } ?: return null
-    val sourceUri = playlist.sourceUri?.takeIf { it.isNotBlank() } ?: return null
-    if (!com.example.uplay.NetworkPolicy.canUseNetwork(context)) return null
     val app = context.applicationContext
-    val url = com.example.uplay.AudioPrefetcher.resolveUrlForStreaming(app, entry) ?: return null
-    val cached = com.example.uplay.AudioPrefetcher.ensureCached(app, entry.copy(streamUrl = url))
-        ?: return null
-    val ext = entry.formatSuffix?.takeIf { it.isNotBlank() } ?: "m4a"
+    val isLocal = !entry.localPath.isNullOrBlank() ||
+        !entry.localUri.isNullOrBlank() ||
+        entry.videoUrl.startsWith("content://") ||
+        entry.videoUrl.startsWith("file://")
+    if (!isLocal && !com.example.uplay.NetworkPolicy.canUseNetwork(context)) return null
+    val srcFile: java.io.File? = if (isLocal) {
+        resolveLocalSourceFile(context, entry)
+    } else {
+        val url = com.example.uplay.AudioPrefetcher.resolveUrlForStreaming(app, entry) ?: return null
+        com.example.uplay.AudioPrefetcher.ensureCached(app, entry.copy(streamUrl = url))
+    }
+    if (srcFile == null || !srcFile.exists() || srcFile.length() <= 0L) return null
+    val ext = (entry.formatSuffix?.takeIf { it.isNotBlank() }
+        ?: srcFile.extension.ifBlank { "m4a" }).lowercase()
+    val mime = when (ext) {
+        "mp3" -> "audio/mpeg"
+        "webm" -> "audio/webm"
+        "ogg" -> "audio/ogg"
+        "opus" -> "audio/opus"
+        "wav" -> "audio/wav"
+        "flac" -> "audio/flac"
+        else -> "audio/mp4"
+    }
     val base = entry.title.replace(Regex("[^a-zA-Z0-9._\\- ]"), "_").trim().take(80).ifBlank { "audio" }
-    val written = com.example.uplay.download.SaveFolder.writeToTree(
-        app,
-        android.net.Uri.parse(sourceUri),
-        cached,
-        "$base.$ext",
-        "audio/*"
-    )
-    return written
+    return when (audioDownloadDestination(playlist)) {
+        AudioDownloadDestination.PLAYLIST_FOLDER -> {
+            val treeUri = playlist.sourceUri?.takeIf { it.isNotBlank() } ?: return null
+            com.example.uplay.download.SaveFolder.writeToTree(
+                app,
+                android.net.Uri.parse(treeUri),
+                srcFile,
+                "$base.$ext",
+                mime,
+                playlist.sourceDocId
+            )
+        }
+        AudioDownloadDestination.SETTINGS_LOCATION ->
+            com.example.uplay.download.SaveFolder.write(app, srcFile, "$base.$ext", mime).absolutePath
+    }
+}
+
+private fun resolveLocalSourceFile(context: android.content.Context, entry: PlaylistEntry): java.io.File? {
+    if (!entry.localPath.isNullOrBlank()) {
+        val f = java.io.File(entry.localPath)
+        if (f.exists() && f.length() > 0L) return f
+    }
+    val uriStr = entry.localUri?.takeIf { it.isNotBlank() }
+        ?: entry.videoUrl.takeIf { it.startsWith("content://") || it.startsWith("file://") }
+    if (uriStr.isNullOrBlank()) return null
+    val uri = android.net.Uri.parse(uriStr)
+    if (uri.scheme == "file") {
+        val f = java.io.File(uri.path ?: return null)
+        return if (f.exists() && f.length() > 0L) f else null
+    }
+    return try {
+        val tmp = java.io.File(context.cacheDir, "add_${kotlin.math.abs(entry.videoUrl.hashCode())}.tmp")
+        context.contentResolver.openInputStream(uri)?.use { inp ->
+            tmp.outputStream().use { out -> inp.copyTo(out) }
+        } ?: return null
+        if (tmp.length() <= 0L) null else tmp
+    } catch (_: Exception) {
+        null
+    }
 }
 
 // Playback queue = one active playlist (main by default). Custom lists are playable
@@ -123,7 +170,19 @@ fun queuePrevIndex(current: Int, size: Int): Int {
     return if (current <= 0) size - 1 else current - 1
 }
 
-// Sort playlist entries A-Z by title (case-insensitive). Applied at persist time so
+enum class AudioDownloadDestination { PLAYLIST_FOLDER, SETTINGS_LOCATION }
+
+fun audioDownloadDestination(playlist: NamedPlaylist): AudioDownloadDestination =
+    if (playlist.sourceUri?.trim().isNullOrBlank()) AudioDownloadDestination.SETTINGS_LOCATION
+    else AudioDownloadDestination.PLAYLIST_FOLDER
+
+// Which destination an entry's cached file should land in: its first folder-linked
+// playlist if it belongs to one, otherwise the Settings save location.
+internal fun folderLinkedDestinationForEntry(context: android.content.Context, entry: PlaylistEntry): AudioDownloadDestination {
+    val linked = PlaylistStore.playlists(context)
+        .firstOrNull { pl -> audioDownloadDestination(pl) == AudioDownloadDestination.PLAYLIST_FOLDER && pl.entries.any { it.videoUrl == entry.videoUrl } }
+    return if (linked != null) AudioDownloadDestination.PLAYLIST_FOLDER else AudioDownloadDestination.SETTINGS_LOCATION
+}
 // displayed order and playback order agree. Remaps currentIndex to the same entry.
 internal fun sortedEntriesWithRemappedIndex(
     entries: List<PlaylistEntry>,

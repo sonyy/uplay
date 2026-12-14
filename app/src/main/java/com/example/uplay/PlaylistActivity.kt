@@ -526,11 +526,6 @@ class PlaylistActivity : AppCompatActivity() {
                     val target = targets.getOrNull(which) ?: return@setItems
                     PlaylistStore.addToPlaylist(this@PlaylistActivity, target.id, entry)
                     downloadIntoFolderIfLinked(target.id, entry)
-                    if (NetworkPolicy.canUseNetwork(this@PlaylistActivity)) {
-                        AudioPrefetcher.scope.launch {
-                            runCatching { AudioPrefetcher.resolveUrlForStreaming(applicationContext, entry) }
-                        }
-                    }
                     Toast.makeText(this@PlaylistActivity, "Ditambah ke ${target.name}", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -539,8 +534,6 @@ class PlaylistActivity : AppCompatActivity() {
     }
 
     private fun downloadIntoFolderIfLinked(playlistId: String, entry: PlaylistEntry) {
-        val target = PlaylistStore.playlists(this).firstOrNull { it.id == playlistId } ?: return
-        if (target.sourceUri.isNullOrBlank()) return
         lifecycleScope.launch(Dispatchers.IO) {
             val path = runCatching {
                 downloadAudioIntoPlaylistFolder(this@PlaylistActivity, playlistId, entry)
@@ -564,11 +557,6 @@ class PlaylistActivity : AppCompatActivity() {
                 val created = PlaylistStore.createPlaylist(this, name)
                 PlaylistStore.addToPlaylist(this, created.id, entry)
                 downloadIntoFolderIfLinked(created.id, entry)
-                if (NetworkPolicy.canUseNetwork(this)) {
-                    AudioPrefetcher.scope.launch {
-                        runCatching { AudioPrefetcher.resolveUrlForStreaming(applicationContext, entry) }
-                    }
-                }
                 Toast.makeText(this, "Ditambah ke ${created.name}", Toast.LENGTH_SHORT).show()
                 selectedPlaylistId = created.id
                 render()
