@@ -148,15 +148,6 @@ class PlaylistActivity : AppCompatActivity() {
 
         binding.btnPlayAll.setOnClickListener { playAll() }
         binding.btnClearAll.setOnClickListener { confirmClearAll() }
-        binding.btnSortMode.setOnClickListener {
-            val pl = currentPlaylist()
-            if (pl.sortMode == "manual") {
-                PlaylistStore.setSortMode(this@PlaylistActivity, selectedPlaylistId, "auto")
-            } else {
-                PlaylistStore.setSortMode(this@PlaylistActivity, selectedPlaylistId, "manual")
-            }
-            render()
-        }
         binding.btnNewPlaylist.setOnClickListener { promptNewPlaylist() }
         binding.btnImportPlaylist.setOnClickListener { launchImportFolder() }
         binding.btnRenamePlaylist.setOnClickListener { promptRenamePlaylist() }
@@ -393,7 +384,6 @@ class PlaylistActivity : AppCompatActivity() {
         binding.recycler.visibility = if (empty) View.GONE else View.VISIBLE
         binding.btnClearAll.visibility = if (empty) View.GONE else View.VISIBLE
         binding.btnPlayAll.visibility = if (empty) View.GONE else View.VISIBLE
-        binding.btnSortMode.text = if (playlist.sortMode == "auto") "A-Z ✓" else "Manual"
         binding.tvCount.text = if (empty) "" else "${playlist.entries.size} lagu"
     }
 
