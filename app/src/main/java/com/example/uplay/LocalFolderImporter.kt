@@ -31,8 +31,8 @@ data class ImportPlaylistPlan(
     val entries: List<PlaylistEntry>
 )
 
-// User contract (#147): root keeps its name, deeper folders join their chain
-// with "_" (Root_Child_Grandchild); folders with no direct media get no playlist.
+// User contract (#147/#150): root keeps its name; deeper folders join their
+// chain without the root ("Child_Grand"); folders with no direct media get no playlist.
 fun planFolderImport(root: MediaFolder): List<ImportPlaylistPlan> {
     val out = ArrayList<ImportPlaylistPlan>()
     fun walk(folder: MediaFolder, chain: List<String>, isRoot: Boolean) {
@@ -46,7 +46,7 @@ fun planFolderImport(root: MediaFolder): List<ImportPlaylistPlan> {
                 )
             )
         }
-        val nextChain = if (isRoot) listOf(folder.name) else chain + folder.name
+        val nextChain = if (isRoot) emptyList<String>() else chain + folder.name
         folder.children.sortedBy { it.name.lowercase() }.forEach { walk(it, nextChain, false) }
     }
     walk(root, emptyList(), true)
