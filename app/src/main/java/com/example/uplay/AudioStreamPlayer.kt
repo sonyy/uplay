@@ -56,6 +56,10 @@ object AudioStreamPlayerFacade {
         context.startService(Intent(context, ExoPlaybackService::class.java).apply { action = ExoPlaybackService.ACTION_PAUSE })
     }
 
+    fun resume(context: Context) {
+        context.startService(Intent(context, ExoPlaybackService::class.java).apply { action = ExoPlaybackService.ACTION_RESUME })
+    }
+
     fun next(context: Context) {
         context.startService(Intent(context, ExoPlaybackService::class.java).apply { action = ExoPlaybackService.ACTION_NEXT })
     }

@@ -6,8 +6,10 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaMetadata
+import android.app.PictureInPictureParams
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.util.Rational
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.net.Uri
@@ -193,12 +195,28 @@ class VideoPlayerActivity : AppCompatActivity() {
         val focusGranted = requestAudioFocus()
 
         // Headphone unplug must pause like it does for the audio path.
+        // ponytail: arm playWhenReady BEFORE prepare regardless of focus grant — the old
+        // "focusGranted && pendingPlay" left the stream buffering forever when focus was
+        // delayed/denied (the #79 stall); the listener below turns it off if focus is lost.
         val exo = ExoPlayer.Builder(this).setHandleAudioBecomingNoisy(true).build()
         player = exo
         binding.playerView.player = exo
+        binding.loadingOverlay.visibility = android.view.View.VISIBLE
         setupMediaSession(exo)
-        exo.playWhenReady = focusGranted && pendingPlay
+        exo.playWhenReady = pendingPlay
+        exo.addListener(pipVideoSizeListener)
         exo.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onRenderedFirstFrame() {
+                hideLoading()
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == androidx.media3.common.Player.STATE_READY) hideLoading()
+                else if (state == androidx.media3.common.Player.STATE_BUFFERING) {
+                    showLoading()
+                }
+            }
+
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 // A stale/unreadable local copy (scoped storage, deleted file) must not stop
                 // playback while the original stream is still reachable.
@@ -353,6 +371,59 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun exitVideo() {
         player?.pause()
         finish()
+    }
+
+    private val pipVideoSizeListener = object : androidx.media3.common.Player.Listener {
+        override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {
+            if (size.width > 0 && size.height > 0 && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                pipParams = PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(size.width, size.height))
+                    .build()
+            }
+        }
+    }
+
+    private var pipParams: PictureInPictureParams? = null
+
+    private fun showLoading() {
+        binding.loadingOverlay.visibility = android.view.View.VISIBLE
+    }
+
+    private fun hideLoading() {
+        binding.loadingOverlay.visibility = android.view.View.GONE
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        enterPipIfPossible()
+    }
+
+    private fun enterPipIfPossible() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return
+        if (isInPictureInPictureMode) return
+        val exo = player ?: return
+        if (!exo.isPlaying) return
+        runCatching {
+            val params = pipParams ?: PictureInPictureParams.Builder().build()
+            enterPictureInPictureMode(params)
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (isInPictureInPictureMode) {
+            binding.loadingOverlay.visibility = android.view.View.GONE
+            binding.btnClose.visibility = android.view.View.GONE
+        } else {
+            binding.btnClose.visibility = android.view.View.VISIBLE
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O || !isInPictureInPictureMode) {
+            super.onBackPressed()
+        }
     }
 
     private fun toggleOrientation() {
@@ -654,16 +725,19 @@ class VideoPlayerActivity : AppCompatActivity() {
     private val bufferingWatchdog = object : Runnable {
         override fun run() {
             val exo = player ?: return
+            if (exo.playbackState == androidx.media3.common.Player.STATE_IDLE) return
             if (exo.playbackState == androidx.media3.common.Player.STATE_ENDED) return
             if (exo.playbackState == androidx.media3.common.Player.STATE_BUFFERING) {
+                val now = android.os.SystemClock.elapsedRealtime()
                 if (bufferingSinceMs == 0L) {
-                    bufferingSinceMs = android.os.SystemClock.elapsedRealtime()
-                } else if (android.os.SystemClock.elapsedRealtime() - bufferingSinceMs > 12_000L) {
-                    // A seek is what users do to unstick a stuck loader; do it for them once.
-                    bufferingSinceMs = 0L
-                    exo.seekTo(exo.currentPosition.coerceAtLeast(15_000L))
+                    bufferingSinceMs = now
+                } else if (now - bufferingSinceMs > 6_000L) {
+                    bufferingSinceMs = now
+                    if (pendingPlay) exo.playWhenReady = true
+                    val here = exo.currentPosition
+                    if (here > 0L) exo.seekTo((here + 250L).coerceAtMost(exo.duration.coerceAtLeast(0L)))
                 }
-                mainHandler.postDelayed(this, 3_000L)
+                mainHandler.postDelayed(this, 6_000L)
             }
         }
     }

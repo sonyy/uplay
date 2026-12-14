@@ -58,6 +58,7 @@ class VideoPlaybackService : Service() {
     private fun buildNotification(title: String, source: Intent?): Notification {
         val open = Intent(this, VideoPlayerActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra(VideoPlayerActivity.EXTRA_AUTOPLAY, true)
             source?.getStringExtra(EXTRA_PAGE_URL)
                 ?.let { putExtra(VideoPlayerActivity.EXTRA_PAGE_URL, it) }
             source?.getStringExtra(EXTRA_LOCAL_URI)

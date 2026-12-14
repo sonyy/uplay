@@ -19,6 +19,8 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import android.animation.ValueAnimator
+import android.view.animation.LinearInterpolator
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.result.ActivityResultLauncher
@@ -123,11 +125,13 @@ class PlaylistActivity : AppCompatActivity() {
             if (!searchActive && !binding.etPlaylistSearch.text.isNullOrBlank()) renderSearch()
         }
 
-        lifecycleScope.launch {
+            lifecycleScope.launch {
             PlaylistStore.playlistsFlow.collect {
-                // A full render mid-drag (notifyDataSetChanged via submit) kills the drag;
-                // the touch helper already moved the row visually, store has it saved.
-                if (!draggingPlaylistItem) render()
+                if (interactionBusy()) {
+                    pendingStoreRefresh = true
+                } else {
+                    render()
+                }
             }
         }
         lifecycleScope.launch {
@@ -138,13 +142,25 @@ class PlaylistActivity : AppCompatActivity() {
         }
         lifecycleScope.launch {
             PlaybackStateHolder.state.collect { st ->
-                binding.playerPanel.bind(st)
-                adapter.refreshPlaybackState()
+                if (interactionBusy()) {
+                    pendingPlayback = st
+                } else {
+                    pendingPlayback = null
+                    binding.playerPanel.bind(st)
+                    adapter.setPlaybackState(st)
+                }
             }
         }
         lifecycleScope.launch {
             PlaybackStateHolder.progress.collect { p -> binding.playerPanel.bindProgress(p) }
         }
+
+        binding.recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) flushPendingWork()
+            }
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {}
+        })
 
         binding.btnPlayAll.setOnClickListener { playAll() }
         binding.btnClearAll.setOnClickListener { confirmClearAll() }
@@ -154,6 +170,30 @@ class PlaylistActivity : AppCompatActivity() {
         binding.btnDeletePlaylist.setOnClickListener { confirmDeletePlaylist() }
 
         render()
+    }
+
+    private var pendingPlayback: PlaybackUiState? = null
+    private var pendingStoreRefresh = false
+
+    private fun interactionBusy(): Boolean =
+        draggingPlaylistItem ||
+            (binding.recycler.layoutManager?.isSmoothScrolling == true) ||
+            (binding.recycler.itemAnimator?.isRunning == true)
+
+    private fun flushPendingPlayback() {
+        val st = pendingPlayback ?: return
+        pendingPlayback = null
+        binding.playerPanel.bind(st)
+        adapter.setPlaybackState(st)
+    }
+
+    private fun flushPendingWork() {
+        flushPendingPlayback()
+        adapter.flushDeferredSubmit()
+        if (pendingStoreRefresh) {
+            pendingStoreRefresh = false
+            render()
+        }
     }
 
     override fun onResume() {
@@ -371,7 +411,6 @@ class PlaylistActivity : AppCompatActivity() {
         } else {
             AudioStreamPlayerFacade.playFromPlaylist(this, hit.playlistId, index)
         }
-        adapter.refreshPlaybackState()
     }
 
     private fun renderPlaylist() {
@@ -589,12 +628,11 @@ class PlaylistActivity : AppCompatActivity() {
             return
         }
         val st = PlaybackStateHolder.state.value
-        if (st.videoUrl == entry.videoUrl) {
-            AudioStreamPlayerFacade.toggleCurrent(this)
-        } else {
-            AudioStreamPlayerFacade.playFromPlaylist(this, playlist.id, position)
+        when (rowTapAction(rowPlaybackFor(entry.videoUrl, st))) {
+            RowTapAction.PAUSE_CURRENT -> AudioStreamPlayerFacade.toggleCurrent(this)
+            RowTapAction.RESUME_CURRENT -> AudioStreamPlayerFacade.resume(this)
+            RowTapAction.RESTART_TRACK -> AudioStreamPlayerFacade.playFromPlaylist(this, playlist.id, position)
         }
-        adapter.refreshPlaybackState()
     }
 
     private fun canPlayVideoEntry(entry: PlaylistEntry): Boolean =
@@ -644,7 +682,6 @@ class PlaylistActivity : AppCompatActivity() {
             if (localUri == null && localPath == null && entry.videoUrl.isBlank()) return@apply
         }
         startActivity(intent)
-        adapter.refreshPlaybackState()
     }
 
     inner class PlaylistItemTouchHelper : ItemTouchHelper.Callback() {
@@ -706,6 +743,7 @@ class PlaylistActivity : AppCompatActivity() {
             } else if (actionState == ItemTouchHelper.ACTION_STATE_IDLE && draggingPlaylistItem) {
                 draggingPlaylistItem = false
                 render()
+                flushPendingWork()
             }
             super.onSelectedChanged(viewHolder, actionState)
         }
@@ -750,26 +788,56 @@ class PlaylistAdapter(
         currentIndex = newCurrent
         isMain = main
         if (structuralChange) {
-            notifyDataSetChanged()
+            if (holderPositionVisible()) {
+                notifyDataSetChanged()
+            } else {
+                deferredSubmit(main)
+            }
         } else {
             if (oldCurrent in items.indices) notifyItemChanged(oldCurrent)
             if (newCurrent in items.indices && newCurrent != oldCurrent) notifyItemChanged(newCurrent)
         }
     }
 
-    private var lastPlayingUrl: String? = null
+    private var pendingMain: Boolean? = null
+    private var pendingItems: List<PlaylistEntry>? = null
+
+    private fun holderPositionVisible(): Boolean =
+        !recyclerView.isComputingLayout &&
+            (recyclerView.itemAnimator?.isRunning != true)
+
+    private fun deferredSubmit(main: Boolean) {
+        pendingMain = main
+        pendingItems = items
+    }
+
+    fun flushDeferredSubmit() {
+        val pending = pendingItems ?: return
+        val main = pendingMain ?: return
+        pendingItems = null
+        pendingMain = null
+        if (pending != items) {
+            items = pending
+            isMain = main
+        }
+        notifyDataSetChanged()
+    }
+
     private var lastActivePositions: Set<Int> = emptySet()
-    private var lastPlaybackFlags: PlaybackFlags? = null
 
     fun setProgress(map: Map<String, AudioPrefetcher.PrefetchProgress>) {
         val old = progress
         if (old == map) return
         progress = map
-        // Update bar yang sedang terlihat saja, tanpa notifyItemChanged: notify penuh
-        // memicu animasi change RecyclerView tiap chunk -> list berkedip.
         for (i in progressDirtyIndices(old, map, items)) {
-            val holder = recyclerView.findViewHolderForAdapterPosition(i) as? VH ?: continue
-            bindProgress(holder, progressForEntry(items[i], map))
+            val entry = items[i]
+            val itemProgress = progressForEntry(entry, map)
+            val holder = recyclerView.findViewHolderForAdapterPosition(i) as? VH
+            if (holder != null) {
+                bindProgress(holder, itemProgress)
+            } else {
+                notifyItemChanged(i, "progress")
+            }
         }
     }
 
@@ -787,28 +855,98 @@ class PlaylistAdapter(
         }
     }
 
-    fun refreshPlaybackState() {
-        val st = PlaybackStateHolder.state.value
+    private var lastFlags: PlaybackFlags? = null
+    private var lastState: PlaybackUiState? = null
+
+    fun setPlaybackState(st: PlaybackUiState) {
+        val nextFlags = PlaybackFlags(st.isPlaying, st.isLoading, st.isPaused)
         val positions = HashSet<Int>()
-        items.forEachIndexed { i, e ->
-            if (e.videoUrl == st.videoUrl || e.videoUrl == lastPlayingUrl) positions.add(i)
+        val prev = lastState
+        if (prev != null && prev.videoUrl != null) {
+            items.forEachIndexed { i, e ->
+                if (e.videoUrl == prev.videoUrl) positions.add(i)
+            }
+        }
+        if (st.videoUrl != null) {
+            items.forEachIndexed { i, e ->
+                if (e.videoUrl == st.videoUrl) positions.add(i)
+            }
         }
         positions.addAll(lastActivePositions)
-        if (positions.isEmpty() && currentIndex in items.indices) positions.add(currentIndex)
-        val notify = positions + lastActivePositions
-        val flags = PlaybackFlags(st.isPlaying, st.isLoading, st.isPaused)
-        val needsRefresh = playbackRowsNeedRefresh(
-            prevUrl = lastPlayingUrl,
+        val needs = playbackRowsNeedRefresh(
+            prevUrl = prev?.videoUrl,
             nextUrl = st.videoUrl,
-            prevFlags = lastPlaybackFlags,
-            nextFlags = flags,
+            prevFlags = lastFlags,
+            nextFlags = nextFlags,
             positionsChanged = positions != lastActivePositions
         )
-        lastPlayingUrl = st.videoUrl
         lastActivePositions = positions
-        lastPlaybackFlags = flags
-        if (!needsRefresh) return
-        notify.forEach { if (it in items.indices) notifyItemChanged(it) }
+        lastFlags = nextFlags
+        lastState = st
+        if (!needs || positions.isEmpty()) return
+        positions.forEach { i ->
+            if (i !in items.indices) return@forEach
+            val holder = recyclerView.findViewHolderForAdapterPosition(i) as? VH
+            if (holder != null) bindPlayback(holder, items[i], st) else notifyItemChanged(i)
+        }
+    }
+
+    private fun bindPlayback(holder: VH, entry: PlaylistEntry, st: PlaybackUiState) {
+        val row = rowPlaybackFor(entry.videoUrl, st)
+        val active = row == RowPlayback.PLAYING || row == RowPlayback.LOADING
+        holder.btnPlayPause.setImageResource(
+            if (active) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+        )
+        holder.btnPlayPause.contentDescription = when (row) {
+            RowPlayback.PLAYING -> "Jeda"
+            RowPlayback.LOADING -> "Memuat, ketuk untuk jeda"
+            RowPlayback.PAUSED -> "Lanjutkan"
+            RowPlayback.IDLE -> "Putar"
+        }
+        holder.tvTitle.setTextColor(
+            if (row != RowPlayback.IDLE) 0xFFE3E3E3.toInt() else 0xFF9E9E9E.toInt()
+        )
+        if (row == RowPlayback.PLAYING) {
+            holder.eqBars.visibility = View.VISIBLE
+            startEqFor(holder)
+        } else {
+            stopEqFor(holder)
+            holder.eqBars.visibility = View.GONE
+        }
+    }
+
+    private val eqAnimators = HashMap<VH, ArrayList<ValueAnimator>>()
+
+    private fun eqPhase(holder: VH, bar: View, base: Float, top: Float, durationMs: Long, offsetMs: Long) {
+        val animator = ValueAnimator.ofFloat(base, top, base).apply {
+            duration = durationMs
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            interpolator = LinearInterpolator()
+            startDelay = offsetMs % durationMs
+            addUpdateListener { a ->
+                val v = a.animatedValue as Float
+                bar.scaleY = v
+                bar.pivotY = bar.height.toFloat()
+            }
+        }
+        val list = eqAnimators.getOrPut(holder) { ArrayList() }
+        list.add(animator)
+        animator.start()
+    }
+
+    private fun startEqFor(holder: VH) {
+        if (eqAnimators.containsKey(holder)) return
+        eqPhase(holder, holder.eqBar1, 0.35f, 1f, 900L, 0L)
+        eqPhase(holder, holder.eqBar2, 0.5f, 1f, 700L, 240L)
+        eqPhase(holder, holder.eqBar3, 0.3f, 1f, 1100L, 120L)
+    }
+
+    private fun stopEqFor(holder: VH) {
+        eqAnimators.remove(holder)?.forEach { it.cancel() }
+        holder.eqBar1.scaleY = 1f
+        holder.eqBar2.scaleY = 1f
+        holder.eqBar3.scaleY = 1f
     }
 
     /** One drag step: move the item in our own list too, so the next step's
@@ -824,10 +962,7 @@ class PlaylistAdapter(
 
     fun setCurrentIndex(newCurrent: Int) {
         if (newCurrent == currentIndex) return
-        val old = currentIndex
         currentIndex = newCurrent
-        if (old in items.indices) notifyItemChanged(old)
-        if (newCurrent in items.indices) notifyItemChanged(newCurrent)
     }
 
     inner class VH(view: View) : RecyclerView.ViewHolder(view) {
@@ -838,6 +973,10 @@ class PlaylistAdapter(
         val btnVideo: ImageButton = view.findViewById(R.id.btnVideo)
         val btnDownload: ImageButton = view.findViewById(R.id.btnDownload)
         val btnAddToPlaylist: ImageButton = view.findViewById(R.id.btnAddToPlaylist)
+        val eqBars: LinearLayout = view.findViewById(R.id.eqBars)
+        val eqBar1: View = view.findViewById(R.id.eqBar1)
+        val eqBar2: View = view.findViewById(R.id.eqBar2)
+        val eqBar3: View = view.findViewById(R.id.eqBar3)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -847,27 +986,29 @@ class PlaylistAdapter(
 
     override fun getItemCount(): Int = items.size
 
+    override fun onBindViewHolder(holder: VH, position: Int, payloads: MutableList<Any>) {
+        val entry = items[position]
+        if (payloads.contains("progress")) {
+            bindProgress(holder, progressForEntry(entry, progress))
+            return
+        }
+        super.onBindViewHolder(holder, position, payloads)
+    }
+
+    override fun onViewRecycled(holder: VH) {
+        stopEqFor(holder)
+        super.onViewRecycled(holder)
+    }
+
     override fun onBindViewHolder(holder: VH, position: Int) {
         val entry = items[position]
         val st = PlaybackStateHolder.state.value
-        val isCurrent = if (isMain) {
-            if (st.videoUrl != null) st.videoUrl == entry.videoUrl else position == currentIndex
-        } else {
-            st.videoUrl == entry.videoUrl
-        }
-        val activelyPlaying = isCurrent && (st.isPlaying || st.isLoading)
 
         holder.tvTitle.text = entry.title.ifBlank { entry.videoUrl }
         holder.tvUploader.text = entry.uploader
-        holder.tvTitle.setTextColor(
-            if (isCurrent) 0xFFE3E3E3.toInt() else 0xFF9E9E9E.toInt()
-        )
+        bindPlayback(holder, entry, st)
         bindProgress(holder, progressForEntry(entry, progress))
 
-        holder.btnPlayPause.setImageResource(
-            if (activelyPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
-        )
-        holder.btnPlayPause.contentDescription = if (activelyPlaying) "Jeda" else "Putar"
         holder.btnPlayPause.setOnClickListener {
             val pos = holder.bindingAdapterPosition
             if (pos != RecyclerView.NO_POSITION) onPlayClick(pos)

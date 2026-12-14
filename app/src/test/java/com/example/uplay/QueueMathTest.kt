@@ -68,4 +68,29 @@ class QueueMathTest {
             merged.map { it.videoUrl }
         )
     }
+
+    @Test fun rowPlaybackAndTapActionCoverPausedLocalAndError() {
+        val url = "content://media/audio/1"
+        val entry = PlaylistEntry(url, "Local", "Folder lokal", localUri = url)
+        val paused = PlaybackUiState(isPaused = true, videoUrl = url, title = entry.title)
+        assertEquals(RowPlayback.PAUSED, rowPlaybackFor(entry.videoUrl, paused))
+        assertEquals(RowTapAction.RESUME_CURRENT, rowTapAction(rowPlaybackFor(entry.videoUrl, paused)))
+
+        val errored = PlaybackUiState(error = "403", videoUrl = url)
+        assertEquals(RowPlayback.PAUSED, rowPlaybackFor(entry.videoUrl, errored))
+
+        val idleState = PlaybackUiState(videoUrl = null)
+        assertEquals(RowPlayback.IDLE, rowPlaybackFor(entry.videoUrl, idleState))
+        assertEquals(RowTapAction.RESTART_TRACK, rowTapAction(RowPlayback.IDLE))
+
+        val playing = PlaybackUiState(isPlaying = true, videoUrl = url)
+        assertEquals(RowTapAction.PAUSE_CURRENT, rowTapAction(rowPlaybackFor(entry.videoUrl, playing)))
+
+        val loading = PlaybackUiState(isLoading = true, videoUrl = url)
+        assertEquals(RowPlayback.LOADING, rowPlaybackFor(entry.videoUrl, loading))
+        assertEquals(RowTapAction.PAUSE_CURRENT, rowTapAction(rowPlaybackFor(entry.videoUrl, loading)))
+
+        val other = PlaybackUiState(isPlaying = true, videoUrl = "https://example/a")
+        assertEquals(RowPlayback.IDLE, rowPlaybackFor(entry.videoUrl, other))
+    }
 }

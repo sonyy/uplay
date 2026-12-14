@@ -23,14 +23,48 @@ import java.io.FileOutputStream
  */
 object AudioToMp3Converter {
 
+    fun extensionOf(source: String?): String {
+        if (source.isNullOrBlank()) return ""
+        val name = source.substringAfterLast('/').substringAfterLast('\\')
+        val ext = name.substringAfterLast('.', "").lowercase().trim()
+        return if (ext.isNotBlank() && ext.length <= 6 && ext != name.lowercase()) ext else ""
+    }
+
+    fun isMp3(source: String?): Boolean = extensionOf(source) == "mp3"
+
     data class Progress(val percent: Int, val message: String)
+
+    fun convertToMp3(
+        context: Context,
+        inputUri: Uri,
+        outputDisplayName: String,
+        bitrateKbps: Int = 192,
+        onProgress: (Progress) -> Unit,
+        save: ((tmpFile: File, displayBase: String) -> File)? = null
+    ): File {
+        onProgress(Progress(1, "Menyiapkan file lokal..."))
+        val tmpIn = File(context.cacheDir, "conv_in_${System.nanoTime()}.bin")
+        context.contentResolver.openInputStream(inputUri)?.use { inp ->
+            tmpIn.outputStream().use { out -> inp.copyTo(out) }
+        } ?: throw IllegalArgumentException("Tidak bisa membaca file sumber")
+        if (!tmpIn.exists() || tmpIn.length() <= 0L) {
+            tmpIn.delete()
+            throw IllegalArgumentException("File sumber kosong")
+        }
+        return try {
+            convertToMp3(context, tmpIn, outputDisplayName, bitrateKbps, onProgress, save)
+        } finally {
+            runCatching { tmpIn.delete() }
+        }
+    }
 
     fun convertToMp3(
         context: Context,
         inputFile: File,
         outputDisplayName: String,
         bitrateKbps: Int = 192,
-        onProgress: (Progress) -> Unit
+        onProgress: (Progress) -> Unit,
+        save: ((tmpFile: File, displayBase: String) -> File)? = null
     ): File {
         onProgress(Progress(1, "Menyiapkan decoder..."))
 
@@ -135,8 +169,9 @@ object AudioToMp3Converter {
             try { extractor.release() } catch (_: Exception) {}
         }
 
-        onProgress(Progress(99, "Menyimpan ke Downloads..."))
-        val saved = saveToDownloads(context, tmpOut, safeBase)
+        onProgress(Progress(99, "Menyimpan..."))
+        val saved = save?.invoke(tmpOut, safeBase)
+            ?: saveToDownloads(context, tmpOut, safeBase)
         try { tmpOut.delete() } catch (_: Exception) {}
         onProgress(Progress(100, "Selesai"))
         return saved

@@ -35,6 +35,7 @@
             android:src="@drawable/ic_playlist"
             android:scaleType="fitCenter"
             android:padding="8dp"
+            app:tint="#E3E3E3"
             android:contentDescription="Playlist" />
 
         <ImageButton
@@ -45,6 +46,7 @@
             android:src="@drawable/ic_convert"
             android:scaleType="fitCenter"
             android:padding="8dp"
+            app:tint="#E3E3E3"
             android:contentDescription="Convert" />
 
         <ImageButton
@@ -82,9 +84,10 @@
         android:id="@+id/btnClearCompleted"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:minHeight="48dp"
         android:layout_margin="16dp"
         android:text="Hapus yang selesai"
-        android:backgroundTint="#E3E3E3"
+        android:background="@drawable/bg_button"
         android:textColor="#E3E3E3"
         android:visibility="gone" />
 

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
@@ -28,8 +29,11 @@
         android:id="@+id/btnOpenChannel"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:minHeight="40dp"
         android:text="Lihat channel"
-        android:layout_marginTop="8dp" />
+        android:layout_marginTop="8dp"
+        android:background="@drawable/bg_button"
+        android:textColor="#E3E3E3" />
 
     <ProgressBar
         android:id="@+id/progress"
@@ -54,6 +58,57 @@
         android:visibility="gone"
         android:layout_marginTop="12dp">
 
+        <LinearLayout
+            android:id="@+id/localConvertContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/localStatusText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#A8B0C0"
+                android:textSize="12sp"
+                android:text="File lokal" />
+
+            <TextView
+                android:id="@+id/tvFileNamePreview"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#8A93A3"
+                android:textSize="12sp"
+                android:layout_marginTop="4dp"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/btnConvertLocalMp3"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="Convert MP3"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_button"
+                android:textColor="#E3E3E3" />
+
+            <Button
+                android:id="@+id/btnOpenLocalFile"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="40dp"
+                android:text="Buka file"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_button"
+                android:textColor="#E3E3E3" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#2A2A2A"
+                android:layout_marginVertical="14dp" />
+        </LinearLayout>
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -65,6 +120,7 @@
             android:id="@+id/videoSpinner"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="40dp"
             android:layout_marginTop="6dp"
             android:background="#000000" />
 
@@ -72,13 +128,16 @@
             android:id="@+id/btnDownloadVideo"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:text="Download Video"
-            android:layout_marginTop="8dp" />
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_button"
+            android:textColor="#E3E3E3" />
 
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:background="#000000"
+            android:background="#2A2A2A"
             android:layout_marginVertical="14dp" />
 
         <TextView
@@ -92,6 +151,7 @@
             android:id="@+id/audioSpinner"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="40dp"
             android:layout_marginTop="6dp"
             android:background="#000000" />
 
@@ -99,22 +159,31 @@
             android:id="@+id/btnDownloadAudio"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:text="Download &amp; Convert ke MP3"
-            android:layout_marginTop="8dp" />
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_button"
+            android:textColor="#E3E3E3" />
 
         <Button
             android:id="@+id/btnDownloadAudioOriginal"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:text="Download Audio (file asli)"
-            android:layout_marginTop="6dp" />
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_button"
+            android:textColor="#E3E3E3" />
 
         <Button
             android:id="@+id/btnCopyLink"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:text="Salin link"
-            android:layout_marginTop="6dp" />
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_button"
+            android:textColor="#E3E3E3" />
 
         <TextView
             android:id="@+id/infoText"

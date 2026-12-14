@@ -35,6 +35,7 @@
             android:src="@drawable/ic_playlist"
             android:scaleType="fitCenter"
             android:padding="8dp"
+            app:tint="#E3E3E3"
             android:contentDescription="Playlist" />
 
         <ImageButton
@@ -45,6 +46,7 @@
             android:src="@drawable/ic_convert"
             android:scaleType="fitCenter"
             android:padding="8dp"
+            app:tint="#E3E3E3"
             android:contentDescription="Convert" />
 
         <ImageButton
@@ -115,6 +117,7 @@
                     android:id="@+id/btnPickFolder"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                     android:text="Pilih Folder Lain"
                     android:background="@drawable/bg_button"
                     android:textColor="#E3E3E3" />
@@ -123,8 +126,9 @@
                     android:id="@+id/btnClearPath"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                     android:text="Kembalikan ke Default"
-                    android:backgroundTint="#E3E3E3"
+                    android:background="@drawable/bg_button"
                     android:textColor="#E3E3E3"
                     android:layout_marginTop="8dp"
                     android:visibility="gone" />

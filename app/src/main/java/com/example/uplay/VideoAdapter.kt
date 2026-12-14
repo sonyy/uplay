@@ -82,7 +82,11 @@ class VideoAdapter(
         holder.btnVideo.setOnClickListener { onPlayVideoClick(item) }
         holder.btnAddPlaylist.setOnClickListener { onAddToPlaylistClick(item) }
 
-        holder.itemView.setOnClickListener { onVideoClick(item) }
+        // Row tap = watch the video now (autoplay fullscreen). The old behaviour routed
+        // it to the download sheet, so watching cost an extra tap inside the sheet.
+        // Long-press keeps the original action for adding/downloading.
+        holder.itemView.setOnClickListener { onPlayVideoClick(item) }
+        holder.itemView.setOnLongClickListener { onVideoClick(item); true }
         holder.channel.setOnClickListener { onChannelClick(item) }
         holder.channelAvatar.setOnClickListener { onChannelClick(item) }
     }

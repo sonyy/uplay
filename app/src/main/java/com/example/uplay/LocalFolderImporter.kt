@@ -34,6 +34,23 @@ data class ImportPlaylistPlan(
     val entries: List<PlaylistEntry>
 )
 
+// Empty rescan must not wipe a non-empty linked playlist (#22 guard):
+// fresh == null already means unreadable; an empty fresh list against local
+// entries is treated the same way so a truncated/empty first page on a
+// subfolder can never delete files the user still has. Genuinely deleted
+// files are still reported once the folder reads with a non-empty listing;
+// deleting every file in a linked folder keeps the last synced entries
+// until the folder gains files again (ponytail guard, see FolderBrowseSupport).
+fun isLocalFolderUrl(url: String): Boolean =
+    url.startsWith("content://") || url.startsWith("file://")
+
+fun shouldApplyRescan(existingUrls: List<String>, freshUrls: List<String>?): Boolean {
+    if (freshUrls == null) return false
+    if (freshUrls.isNotEmpty()) return existingUrls != freshUrls
+    val hasLocal = existingUrls.any(::isLocalFolderUrl)
+    return !hasLocal && existingUrls.isNotEmpty()
+}
+
 // User contract (#147/#150): root keeps its name; deeper folders join their
 // chain without the root ("Child_Grand"); folders with no direct media get no playlist.
 fun planFolderImport(root: MediaFolder): List<ImportPlaylistPlan> {
@@ -72,10 +89,15 @@ object LocalFolderImporter {
     // One ContentResolver.query per folder. DocumentFile.listFiles() + isDirectory
     // + name issues a separate provider query per property per child, which is what
     // made big tree imports crawl; the cursor already carries everything we need.
-    private fun childDocuments(context: Context, treeUri: Uri, docId: String): List<ChildDoc> {
+    // null = folder tidak terbaca (grant hilang / provider error / halaman pertama
+    // masih loading tanpa satu baris pun) — beda dari list kosong = folder memang
+    // kosong. Import memakai wrapper non-null di bawahnya; rescan/sync memakai
+    // varian ini supaya halaman terpotong tidak terlihat seperti "folder kosong"
+    // yang isinya lalu dihapus dari playlist (#22).
+    private fun childDocumentsOrNull(context: Context, treeUri: Uri, docId: String): List<ChildDoc>? {
         val childrenUri = runCatching {
             DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
-        }.getOrNull() ?: return emptyList()
+        }.getOrNull() ?: return null
         val projection = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
@@ -86,25 +108,40 @@ object LocalFolderImporter {
         // Re-query until EXTRA_LOADING is false (bounded retries) and merge by document id.
         val merged = LinkedHashMap<String, ChildDoc>()
         var attempts = 0
+        var loading = true
+        var pageError = false
         while (true) {
             val cursor = runCatching { context.contentResolver.query(childrenUri, projection, null, null, null) }.getOrNull()
                 ?: break
-            var loading = false
             cursor.use { c ->
-                loading = c.extras?.getBoolean(DocumentsContract.EXTRA_LOADING) == true
-                while (c.moveToNext()) {
-                    val id = c.getString(0) ?: continue
-                    val name = c.getString(1) ?: continue
-                    val isDir = c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR ||
-                        (c.getLong(3) and DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE.toLong()) != 0L
-                    merged[id] = ChildDoc(id, name, isDir)
+                loading = runCatching { c.extras?.getBoolean(DocumentsContract.EXTRA_LOADING) == true }
+                    .getOrDefault(false)
+                try {
+                    while (c.moveToNext()) {
+                        val id = c.getString(0) ?: continue
+                        val name = c.getString(1) ?: continue
+                        val isDir = c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR ||
+                            (c.getLong(3) and DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE.toLong()) != 0L
+                        merged[id] = ChildDoc(id, name, isDir)
+                    }
+                } catch (_: Exception) {
+                    pageError = true
                 }
             }
-            if (!loading || ++attempts >= 8) break
+            if (pageError) break
+            if (!loading) break
+            if (++attempts >= 8) break
             Thread.sleep(120)
         }
+        // ponytail: still loading after bounded retries may be a truncated
+        // page; report unreadable so sync keeps old entries (#22). Upgrade:
+        // raise retries / completion polling when a provider hangs loading.
+        if (pageError || loading) return null
         return merged.values.toList()
     }
+
+    private fun childDocuments(context: Context, treeUri: Uri, docId: String): List<ChildDoc> =
+        childDocumentsOrNull(context, treeUri, docId) ?: emptyList()
 
     private fun entryForChild(treeUri: Uri, childId: String, name: String): PlaylistEntry {
         val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId).toString()
@@ -182,38 +219,17 @@ object LocalFolderImporter {
         val id = docId?.takeIf { it.isNotBlank() }
             ?: runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
             ?: return null
-        val childrenUri = runCatching {
-            DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, id)
-        }.getOrNull() ?: return null
-        return runCatching {
-            val out = ArrayList<PlaylistEntry>()
-            val projection = arrayOf(
-                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_MIME_TYPE
-            )
-            val cursor = context.contentResolver.query(childrenUri, projection, null, null, null)
-                ?: return null
-            cursor.use { c ->
-                while (c.moveToNext()) {
-                    val childId = c.getString(0) ?: continue
-                    val name = c.getString(1) ?: continue
-                    if (c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) continue
-                    if (!isMediaFile(name)) continue
-                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId).toString()
-                    out.add(
-                        PlaylistEntry(
-                            videoUrl = docUri,
-                            title = name.substringBeforeLast('.', name),
-                            uploader = "Folder lokal",
-                            formatSuffix = name.substringAfterLast('.', "").lowercase().ifBlank { null },
-                            localUri = docUri
-                        )
-                    )
-                }
-            }
-            out.sortedBy { it.title.lowercase() }
-        }.getOrNull()
+        // #22: rescan must use the same paged traversal as import. The old
+        // single-query rescan saw only the first EXTRA_LOADING page of a
+        // subfolder and returned a truncated (often empty) list, which sync
+        // then treated as readable truth and dropped the missing files.
+        // childDocumentsOrNull also flags dirs via FLAG_DIR_SUPPORTS_CREATE,
+        // matching import, so subfolders are never misread as media files.
+        val children = childDocumentsOrNull(context, treeUri, id) ?: return null
+        return children
+            .filter { !it.isDir && isMediaFile(it.name) }
+            .map { entryForChild(treeUri, it.id, it.name) }
+            .sortedBy { it.title.lowercase() }
     }
 
     private fun isTreeUri(uri: Uri): Boolean = uri.pathSegments.contains("tree")
@@ -234,8 +250,12 @@ object LocalFolderImporter {
                 fresh = healedLink.third
             }
             val existing = playlist.entries.map { it.videoUrl }
-            if (!shouldReplaceEntries(existing, fresh.map { it.videoUrl })) {
-                healedLink?.let { PlaylistStore.relinkSource(context, playlist.id, it.first.toString(), it.second) }
+            if (!shouldReplaceEntries(existing, fresh.map { it.videoUrl }) ||
+                !shouldApplyRescan(existing, fresh.map { it.videoUrl })
+            ) {
+                if (fresh.isNotEmpty() || existing.none(::isLocalFolderUrl)) {
+                    healedLink?.let { PlaylistStore.relinkSource(context, playlist.id, it.first.toString(), it.second) }
+                }
                 continue
             }
             val merged = playlist.syncedEntries(fresh)
@@ -276,8 +296,9 @@ object LocalFolderImporter {
         return Triple(root, docId, fresh)
     }
 
-    // Import semua file audio/video (1 level) ke playlist target — tanpa buat playlist baru.
-    // Deduplikasi berdasarkan videoUrl.
+    // Tambahkan file langsung saja (1 level, tanpa subfolder) ke playlist aktif
+    // yang sudah dipilih — beda dari importTree yang membuat satu playlist per
+    // subfolder. Deduplikasi berdasarkan videoUrl.
     suspend fun importMediaInto(context: Context, treeUri: Uri, targetPlaylistId: String): Int = withContext(Dispatchers.IO) {
         val rootId = treeRootId(treeUri) ?: return@withContext 0
         val found = ArrayList<PlaylistEntry>()
