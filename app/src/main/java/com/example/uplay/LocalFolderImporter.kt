@@ -10,6 +10,10 @@ import java.io.File
 // playlist, named by its folder chain joined with "_" (#147).
 // Komposisi folder hasil importTree: parent hanya file langsungnya,
 // tiap anak hanya file langsungnya (tanpa bocor antarfolder).
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+
 data class DirectChildren(val parent: List<PlaylistEntry>, val children: List<List<PlaylistEntry>>)
 
 fun partitionDirectChildren(
@@ -78,21 +82,28 @@ object LocalFolderImporter {
             DocumentsContract.Document.COLUMN_MIME_TYPE,
             DocumentsContract.Document.COLUMN_FLAGS
         )
-        return runCatching {
-            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { c ->
-                val out = ArrayList<ChildDoc>(c.count)
+        // EXTRA_LOADING: some providers (cloud/WebDAV) return partial results in pages.
+        // Re-query until EXTRA_LOADING is false (bounded retries) and merge by document id.
+        val merged = LinkedHashMap<String, ChildDoc>()
+        var attempts = 0
+        while (true) {
+            val cursor = runCatching { context.contentResolver.query(childrenUri, projection, null, null, null) }.getOrNull()
+                ?: break
+            var loading = false
+            cursor.use { c ->
+                loading = c.extras?.getBoolean(DocumentsContract.EXTRA_LOADING) == true
                 while (c.moveToNext()) {
                     val id = c.getString(0) ?: continue
                     val name = c.getString(1) ?: continue
-                    // Some providers (cloud/WebDAV) do not report MIME_TYPE_DIR; the
-                    // dir flag is the documented fallback.
                     val isDir = c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR ||
                         (c.getLong(3) and DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE.toLong()) != 0L
-                    out.add(ChildDoc(id, name, isDir))
+                    merged[id] = ChildDoc(id, name, isDir)
                 }
-                out
-            } ?: emptyList()
-        }.getOrDefault(emptyList())
+            }
+            if (!loading || ++attempts >= 8) break
+            Thread.sleep(120)
+        }
+        return merged.values.toList()
     }
 
     private fun entryForChild(treeUri: Uri, childId: String, name: String): PlaylistEntry {
@@ -125,8 +136,8 @@ object LocalFolderImporter {
     // Playlists remember their source folder URI so they can be re-synced (#17).
     // Sumber selalu tree URI root yang punya grant persisten; subfolder disimpan
     // sebagai tree URI root + document id anak, bukan tree URI anak yang tak bergrant.
-    fun importTree(context: Context, treeUri: Uri, onProgress: ((done: Int, total: Int) -> Unit)? = null): Int {
-        val rootId = treeRootId(treeUri) ?: return 0
+    suspend fun importTree(context: Context, treeUri: Uri, onProgress: ((done: Int, total: Int) -> Unit)? = null): Int = withContext(Dispatchers.IO) {
+        val rootId = treeRootId(treeUri) ?: return@withContext 0
         onProgress?.invoke(0, 0)
         var scanned = 0
         val rootName = documentName(context, treeUri, rootId) ?: "Folder"
@@ -134,9 +145,13 @@ object LocalFolderImporter {
             readMediaFolder(context, treeUri, rootId, rootName) { onProgress?.invoke(++scanned, 0) }
         )
         onProgress?.invoke(0, plan.size)
-        val count = PlaylistStore.createLinkedPlaylists(context, plan, treeUri.toString())
+        // Persist in NonCancellable so activity death / config change cannot
+        // leave playlists half-written (previously per-playlist loop did partial writes).
+        val count = withContext(NonCancellable + Dispatchers.IO) {
+            PlaylistStore.createLinkedPlaylists(context, plan, treeUri.toString())
+        }
         onProgress?.invoke(plan.size, plan.size)
-        return count
+        count
     }
 
     private fun readMediaFolder(
@@ -263,8 +278,8 @@ object LocalFolderImporter {
 
     // Import semua file audio/video (1 level) ke playlist target — tanpa buat playlist baru.
     // Deduplikasi berdasarkan videoUrl.
-    fun importMediaInto(context: Context, treeUri: Uri, targetPlaylistId: String): Int {
-        val rootId = treeRootId(treeUri) ?: return 0
+    suspend fun importMediaInto(context: Context, treeUri: Uri, targetPlaylistId: String): Int = withContext(Dispatchers.IO) {
+        val rootId = treeRootId(treeUri) ?: return@withContext 0
         val found = ArrayList<PlaylistEntry>()
         for (child in childDocuments(context, treeUri, rootId)) {
             if (!child.isDir && isMediaFile(child.name)) found.add(entryForChild(treeUri, child.id, child.name))
@@ -273,9 +288,8 @@ object LocalFolderImporter {
         val existingUrls = PlaylistStore.playlists(context)
             .firstOrNull { it.id == targetUrl }?.entries?.map { it.videoUrl } ?: emptyList()
         val newEntries = found.distinctBy { it.videoUrl }.filter { it.videoUrl !in existingUrls }
-        if (newEntries.isEmpty()) return 0
-        PlaylistStore.addManyToPlaylist(context, targetUrl, newEntries)
-        return newEntries.size
+        if (newEntries.isEmpty()) 0
+        else PlaylistStore.addManyToPlaylist(context, targetUrl, newEntries)
     }
 
     fun localUriOf(entry: PlaylistEntry): Uri? =
