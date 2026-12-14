@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -39,7 +41,9 @@ class PlaylistActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityPlaylistBinding
     private lateinit var adapter: PlaylistAdapter
+    private lateinit var searchAdapter: PlaylistSearchAdapter
     private var draggingPlaylistItem = false
+    private var searchActive = false
     private var selectedPlaylistId: String = PlaylistStore.MAIN_ID
     private var suppressSpinner = false
     private var importFolderLauncher: ActivityResultLauncher<Intent>? = null
@@ -89,6 +93,23 @@ class PlaylistActivity : AppCompatActivity() {
         binding.recycler.adapter = adapter
 
         ItemTouchHelper(PlaylistItemTouchHelper()).attachToRecyclerView(binding.recycler)
+
+        searchAdapter = PlaylistSearchAdapter { hit -> onSearchHit(hit) }
+        binding.searchResults.layoutManager = LinearLayoutManager(this)
+        binding.searchResults.adapter = searchAdapter
+        binding.etPlaylistSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                renderSearch()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        binding.btnClearPlaylistSearch.setOnClickListener {
+            binding.etPlaylistSearch.text?.clear()
+        }
+        binding.etPlaylistSearch.setOnClickListener {
+            if (!searchActive && !binding.etPlaylistSearch.text.isNullOrBlank()) renderSearch()
+        }
 
         lifecycleScope.launch {
             PlaylistStore.playlistsFlow.collect {
@@ -275,6 +296,65 @@ class PlaylistActivity : AppCompatActivity() {
         binding.btnDeletePlaylist.visibility = View.VISIBLE
         binding.btnRenamePlaylist.contentDescription = if (selectedPlaylistId == PlaylistStore.MAIN_ID) "Rename / simpan sebagai playlist baru" else "Rename playlist"
         renderPlaylist()
+        // A store change mid-search must refresh the hit list, not drop the overlay.
+        if (searchActive) renderSearch()
+    }
+
+    /**
+     * Playlist-screen search (#142): one field, results are playlists and media from
+     * every playlist. Keeps the typed keyword (#143) — it is only cleared by the user.
+     */
+    private fun renderSearch() {
+        val query = binding.etPlaylistSearch.text?.toString().orEmpty()
+        binding.btnClearPlaylistSearch.visibility = if (query.isEmpty()) View.GONE else View.VISIBLE
+        if (query.isBlank()) {
+            if (searchActive) {
+                searchActive = false
+                showSearchUi(false)
+                renderPlaylist()
+            }
+            return
+        }
+        searchActive = true
+        val hits = searchPlaylists(PlaylistStore.playlists(this), query)
+        searchAdapter.submit(hits)
+        showSearchUi(true)
+        binding.searchResults.visibility = if (hits.isEmpty()) View.GONE else View.VISIBLE
+        binding.searchEmpty.visibility = if (hits.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun showSearchUi(active: Boolean) {
+        binding.rowPlaylistControls.visibility = if (active) View.GONE else View.VISIBLE
+        binding.rowPlaylistActions.visibility = if (active) View.GONE else View.VISIBLE
+        binding.searchResults.visibility = if (active) View.VISIBLE else View.GONE
+        if (active) {
+            binding.recycler.visibility = View.GONE
+            binding.emptyState.visibility = View.GONE
+        } else {
+            binding.searchEmpty.visibility = View.GONE
+        }
+    }
+
+    private fun onSearchHit(hit: PlaylistSearchHit) {
+        selectedPlaylistId = hit.playlistId
+        PlaylistStore.setActivePlaylistId(this, hit.playlistId)
+        searchActive = false
+        showSearchUi(false)
+        render()
+        if (hit.kind != PlaylistSearchHit.Kind.MEDIA) return
+        val entry = hit.entry ?: return
+        val index = hit.entryIndex
+        if (index !in currentPlaylist().entries.indices) return
+        binding.recycler.post {
+            (binding.recycler.layoutManager as? LinearLayoutManager)
+                ?.scrollToPositionWithOffset(index, 12)
+        }
+        if (isVideoEntry(entry)) {
+            openVideo(entry)
+        } else {
+            AudioStreamPlayerFacade.playFromPlaylist(this, hit.playlistId, index)
+        }
+        adapter.refreshPlaybackState()
     }
 
     private fun renderPlaylist() {
@@ -810,5 +890,53 @@ class PlaylistAdapter(
             val pos = holder.bindingAdapterPosition
             if (pos != RecyclerView.NO_POSITION) onPlayClick(pos)
         }
+    }
+}
+
+class PlaylistSearchAdapter(
+    private val onClick: (PlaylistSearchHit) -> Unit
+) : RecyclerView.Adapter<PlaylistSearchAdapter.VH>() {
+
+    private var hits: List<PlaylistSearchHit> = emptyList()
+
+    fun submit(newHits: List<PlaylistSearchHit>) {
+        if (hits == newHits) return
+        hits = newHits
+        notifyDataSetChanged()
+    }
+
+    inner class VH(view: View) : RecyclerView.ViewHolder(view) {
+        val ivIcon: ImageView = view.findViewById(R.id.ivHitIcon)
+        val tvTitle: TextView = view.findViewById(R.id.tvHitTitle)
+        val tvSubtitle: TextView = view.findViewById(R.id.tvHitSubtitle)
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val view = LayoutInflater.from(parent.context).inflate(R.layout.item_search_hit, parent, false)
+        return VH(view)
+    }
+
+    override fun getItemCount(): Int = hits.size
+
+    override fun onBindViewHolder(holder: VH, position: Int) {
+        val hit = hits[position]
+        val entry = hit.entry
+        holder.ivIcon.setImageResource(
+            if (hit.kind == PlaylistSearchHit.Kind.PLAYLIST) R.drawable.ic_playlist
+            else android.R.drawable.ic_media_play
+        )
+        holder.tvTitle.text = if (hit.kind == PlaylistSearchHit.Kind.PLAYLIST) {
+            hit.playlistName
+        } else {
+            entry?.title?.ifBlank { entry.videoUrl }.orEmpty()
+        }
+        holder.tvSubtitle.text = if (hit.kind == PlaylistSearchHit.Kind.PLAYLIST) {
+            "Buka playlist"
+        } else {
+            val uploader = entry?.uploader.orEmpty()
+            if (uploader.isBlank() || uploader == "Folder lokal") "di ${hit.playlistName}"
+            else "di ${hit.playlistName} · $uploader"
+        }
+        holder.itemView.setOnClickListener { onClick(hit) }
     }
 }
