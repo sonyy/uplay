@@ -11,13 +11,16 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
+        android:paddingStart="16dp"
         android:paddingEnd="8dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp"
         android:background="#000000">
 
         <androidx.appcompat.widget.Toolbar
             android:id="@+id/toolbar"
             android:layout_width="0dp"
-            android:layout_height="?attr/actionBarSize"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:background="#000000"
             android:theme="@style/ThemeOverlay.AppCompat.Dark.ActionBar"
@@ -62,13 +65,12 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp"
-        android:paddingTop="6dp">
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp">
 
         <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="44dp">
+            android:layout_height="48dp">
 
             <EditText
                 android:id="@+id/etPlaylistSearch"
