@@ -130,9 +130,7 @@ class DownloadBottomSheet : BottomSheetDialogFragment() {
     @Suppress("UNCHECKED_CAST")
     private fun copyLink() {
         val ctx = context ?: return
-        val audioOptions = binding.audioSpinner.tag as? List<AudioOption>
-        val streamUrl = audioOptions?.getOrNull(binding.audioSpinner.selectedItemPosition.coerceIn(0, (audioOptions.size - 1).coerceAtLeast(0)))?.url
-        val link = streamUrl?.takeIf { it.isNotBlank() } ?: videoUrl
+        val link = com.example.uplay.extractor.YoutubeLinks.watchUrl(videoUrl) ?: videoUrl
         if (link.isBlank()) {
             Toast.makeText(ctx, "Link belum tersedia", Toast.LENGTH_SHORT).show()
             return
