@@ -102,7 +102,6 @@ class MainActivity : AppCompatActivity() {
             PlaybackStateHolder.progress.collect { p -> binding.playerPanel.bindProgress(p) }
         }
 
-        binding.btnSearch.setOnClickListener { submitSearch() }
         binding.etQuery.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH) { submitSearch(); true } else false
         }

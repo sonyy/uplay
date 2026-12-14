@@ -26,6 +26,12 @@
         <item name="materialButtonStyle">@style/Widget.Uplay.Button</item>
     </style>
 
+    <style name="TextAppearance.Uplay.ToolbarTitle" parent="TextAppearance.AppCompat.Widget.ActionBar.Title">
+        <item name="android:textSize">22sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">#E3E3E3</item>
+    </style>
+
     <style name="Theme.Uplay.Dialog" parent="Theme.Material3.Dark.Dialog.Alert">
         <item name="android:windowBackground">@drawable/bg_card</item>
         <item name="colorSurface">#000000</item>

@@ -56,7 +56,8 @@ data class NamedPlaylist(
     val entries: List<PlaylistEntry>,
     val currentIndex: Int = -1,
     val sourceUri: String? = null,
-    val sourceDocId: String? = null
+    val sourceDocId: String? = null,
+    val sortMode: String = "auto"
 ) {
     // Kept here so merge math is unit-testable without Android/SAF.
     fun syncedEntries(fresh: List<PlaylistEntry>): List<PlaylistEntry> {
@@ -120,6 +121,19 @@ fun queueNextIndex(current: Int, size: Int): Int {
 fun queuePrevIndex(current: Int, size: Int): Int {
     if (size <= 0) return -1
     return if (current <= 0) size - 1 else current - 1
+}
+
+// Sort playlist entries A-Z by title (case-insensitive). Applied at persist time so
+// displayed order and playback order agree. Remaps currentIndex to the same entry.
+internal fun sortedEntriesWithRemappedIndex(
+    entries: List<PlaylistEntry>,
+    currentIndex: Int
+): Pair<List<PlaylistEntry>, Int> {
+    if (entries.size <= 1) return entries to currentIndex
+    val currentUrl = entries.getOrNull(currentIndex)?.videoUrl
+    val sorted = entries.sortedWith(compareBy<PlaylistEntry> { it.title.lowercase() }.thenBy { it.videoUrl })
+    val newIndex = if (currentUrl == null) -1 else sorted.indexOfFirst { it.videoUrl == currentUrl }
+    return sorted to newIndex
 }
 
 // Persisted playlists. "main" always exists and is the playback queue.
@@ -198,7 +212,8 @@ object PlaylistStore {
             entries = parseEntries(obj.optJSONArray("entries")),
             currentIndex = obj.optInt("currentIndex", -1),
             sourceUri = obj.optString("sourceUri").takeIf { it.isNotBlank() && it != "null" },
-            sourceDocId = obj.optString("sourceDocId").takeIf { it.isNotBlank() && it != "null" }
+            sourceDocId = obj.optString("sourceDocId").takeIf { it.isNotBlank() && it != "null" },
+            sortMode = obj.optString("sortMode", "auto")
         )
     }
 
@@ -229,15 +244,27 @@ object PlaylistStore {
     // ponytail: queue index lives on each playlist's currentIndex (main's synced to
     // _currentFlow for legacy display). One active id is enough — no playback session object.
     private fun persist(context: Context, main: NamedPlaylist, current: Int, others: List<NamedPlaylist>, activeId: String = _activeFlow.value) {
-        val safeMainIndex = current.coerceIn(-1, main.entries.lastIndex)
+        // #152/#155: A-Z by title only when sortMode == "auto". Manual drag
+        // sets sortMode = "manual" and preserves the user's order.
+        val (sortedMainEntries, remappedMainIndex) = if (main.sortMode == "auto")
+            sortedEntriesWithRemappedIndex(main.entries, current) else main.entries to current
+        val sortedMain = main.copy(entries = sortedMainEntries)
+        val sortedOthers = others.map { p ->
+            if (p.sortMode == "auto") {
+                val (se, si) = sortedEntriesWithRemappedIndex(p.entries, p.currentIndex)
+                p.copy(entries = se, currentIndex = si)
+            } else p
+        }
+        val safeMainIndex = remappedMainIndex.coerceIn(-1, sortedMain.entries.lastIndex)
         val mainObj = JSONObject().apply {
             put("id", MAIN_ID)
-            put("name", main.name.ifBlank { MAIN_DEFAULT_NAME })
-            put("entries", JSONArray().also { arr -> main.entries.forEach { arr.put(it.toJson()) } })
+            put("name", sortedMain.name.ifBlank { MAIN_DEFAULT_NAME })
+            put("entries", JSONArray().also { arr -> sortedMain.entries.forEach { arr.put(it.toJson()) } })
             put("currentIndex", safeMainIndex)
+            put("sortMode", sortedMain.sortMode)
         }
         val othersArr = JSONArray()
-        others.filter { it.id != MAIN_ID }.forEach { p ->
+        sortedOthers.filter { it.id != MAIN_ID }.forEach { p ->
             othersArr.put(JSONObject().apply {
                 put("id", p.id)
                 put("name", p.name)
@@ -245,11 +272,12 @@ object PlaylistStore {
                 put("currentIndex", p.currentIndex.coerceIn(-1, p.entries.lastIndex))
                 p.sourceUri?.let { put("sourceUri", it) }
                 p.sourceDocId?.let { put("sourceDocId", it) }
+                put("sortMode", p.sortMode)
             })
         }
         val safeActive = when {
             activeId == MAIN_ID -> MAIN_ID
-            others.any { it.id == activeId } -> activeId
+            sortedOthers.any { it.id == activeId } -> activeId
             else -> MAIN_ID
         }
         val state = JSONObject().apply {
@@ -260,12 +288,12 @@ object PlaylistStore {
         context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
             .putString(KEY_STATE, state.toString())
             .apply()
-        _flow.value = main.entries
+        _flow.value = sortedMain.entries
         _currentFlow.value = safeMainIndex
         _activeFlow.value = safeActive
         val all = ArrayList<NamedPlaylist>(others.size + 1)
         all.add(main.copy(currentIndex = safeMainIndex))
-        others.filter { it.id != MAIN_ID }.forEach { p ->
+        sortedOthers.filter { it.id != MAIN_ID }.forEach { p ->
             all.add(p.copy(currentIndex = p.currentIndex.coerceIn(-1, p.entries.lastIndex)))
         }
         _playlistsFlow.value = all
@@ -534,6 +562,29 @@ object PlaylistStore {
         created
     }
 
+    // Bulk import: one state load + one persist for the whole tree. The per-entry
+    // addToPlaylistLocked path re-reads every playlist on each call, which made a
+    // large folder import O(entries x playlists) JSON parses.
+    fun createLinkedPlaylists(context: Context, plans: List<ImportPlaylistPlan>, sourceUri: String): Int = synchronized(lock) {
+        if (plans.isEmpty()) return@synchronized 0
+        val (main, current, others) = loadLocked(context)
+        var count = 0
+        for (plan in plans) {
+            others.add(
+                NamedPlaylist(
+                    UUID.randomUUID().toString(),
+                    plan.name.ifBlank { "Playlist" },
+                    plan.entries,
+                    sourceUri = sourceUri,
+                    sourceDocId = plan.folderId?.takeIf { it.isNotBlank() }
+                )
+            )
+            count += plan.entries.size
+        }
+        persist(context, main, current, others)
+        count
+    }
+
     fun replaceEntries(context: Context, playlistId: String, entries: List<PlaylistEntry>): Boolean = synchronized(lock) {
         val (main, current, others) = loadLocked(context)
         val idx = others.indexOfFirst { it.id == playlistId }
@@ -706,7 +757,7 @@ object PlaylistStore {
                 in minOf(from, to)..maxOf(from, to) -> if (from < to) cur - 1 else cur + 1
                 else -> cur
             }
-            persist(context, main.copy(entries = list), cur, others)
+            persist(context, main.copy(entries = list, sortMode = "manual"), cur, others)
             return
         }
         val pIdx = others.indexOfFirst { it.id == playlistId }
@@ -722,7 +773,7 @@ object PlaylistStore {
             in minOf(from, to)..maxOf(from, to) -> if (from < to) cur - 1 else cur + 1
             else -> cur
         }
-        others[pIdx] = p.copy(entries = list, currentIndex = cur)
+        others[pIdx] = p.copy(entries = list, currentIndex = cur, sortMode = "manual")
         persist(context, main, current, others)
     }
 

@@ -64,6 +64,13 @@ class SettingsActivity : AppCompatActivity() {
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         binding.toolbar.setNavigationOnClickListener { finish() }
+        binding.btnHeaderPlaylist.setOnClickListener {
+            startActivity(Intent(this, PlaylistActivity::class.java))
+        }
+        binding.btnHeaderConvert.setOnClickListener {
+            startActivity(Intent(this, DownloadHistoryActivity::class.java))
+        }
+        binding.btnHeaderSettings.setOnClickListener { /* already here */ }
 
         loadCurrentPath()
         binding.switchMobileData.isChecked = NetworkPolicy.allowMobileData(this)
