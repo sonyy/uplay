@@ -539,8 +539,6 @@ class PlaylistActivity : AppCompatActivity() {
     }
 
     private fun downloadIntoFolderIfLinked(playlistId: String, entry: PlaylistEntry) {
-        val target = PlaylistStore.playlists(this).firstOrNull { it.id == playlistId } ?: return
-        if (target.sourceUri.isNullOrBlank()) return
         lifecycleScope.launch(Dispatchers.IO) {
             val path = runCatching {
                 downloadAudioIntoPlaylistFolder(this@PlaylistActivity, playlistId, entry)

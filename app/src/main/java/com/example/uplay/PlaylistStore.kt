@@ -79,10 +79,10 @@ data class NamedPlaylist(
 }
 
 /**
- * Download this entry's audio into the playlist's own folder (folder-linked playlists
- * only), so the folder sync picks it up as a real file. Runs on the caller's IO scope;
- * returns the written path, or null when there is nothing to download (already local,
- * no folder, or the network is gated off).
+ * Download this entry's audio. Folder-linked playlists write into the playlist's own folder
+ * (sourceUri) so folder sync keeps it as a real file; plain playlists fall back to the
+ * Settings save location. Runs on the caller's IO scope; returns the written path, or
+ * null when there is nothing to download (already local or the network is gated off).
  */
 suspend fun downloadAudioIntoPlaylistFolder(
     context: android.content.Context,
@@ -92,7 +92,6 @@ suspend fun downloadAudioIntoPlaylistFolder(
     if (entry.videoUrl.isBlank() || entry.videoUrl.startsWith("content://")) return null
     if (!entry.localPath.isNullOrBlank() || !entry.localUri.isNullOrBlank()) return null
     val playlist = PlaylistStore.playlists(context).firstOrNull { it.id == playlistId } ?: return null
-    val sourceUri = playlist.sourceUri?.takeIf { it.isNotBlank() } ?: return null
     if (!com.example.uplay.NetworkPolicy.canUseNetwork(context)) return null
     val app = context.applicationContext
     val url = com.example.uplay.AudioPrefetcher.resolveUrlForStreaming(app, entry) ?: return null
@@ -100,14 +99,17 @@ suspend fun downloadAudioIntoPlaylistFolder(
         ?: return null
     val ext = entry.formatSuffix?.takeIf { it.isNotBlank() } ?: "m4a"
     val base = entry.title.replace(Regex("[^a-zA-Z0-9._\\- ]"), "_").trim().take(80).ifBlank { "audio" }
-    val written = com.example.uplay.download.SaveFolder.writeToTree(
-        app,
-        android.net.Uri.parse(sourceUri),
-        cached,
-        "$base.$ext",
-        "audio/*"
-    )
-    return written
+    return when (audioDownloadDestination(playlist)) {
+        AudioDownloadDestination.PLAYLIST_FOLDER -> com.example.uplay.download.SaveFolder.writeToTree(
+            app,
+            android.net.Uri.parse(playlist.sourceUri!!),
+            cached,
+            "$base.$ext",
+            "audio/*"
+        )
+        AudioDownloadDestination.SETTINGS_LOCATION ->
+            com.example.uplay.download.SaveFolder.write(app, cached, "$base.$ext", "audio/*").absolutePath
+    }
 }
 
 // Playback queue = one active playlist (main by default). Custom lists are playable
@@ -123,7 +125,11 @@ fun queuePrevIndex(current: Int, size: Int): Int {
     return if (current <= 0) size - 1 else current - 1
 }
 
-// Sort playlist entries A-Z by title (case-insensitive). Applied at persist time so
+enum class AudioDownloadDestination { PLAYLIST_FOLDER, SETTINGS_LOCATION }
+
+fun audioDownloadDestination(playlist: NamedPlaylist): AudioDownloadDestination =
+    if (playlist.sourceUri?.trim().isNullOrBlank()) AudioDownloadDestination.SETTINGS_LOCATION
+    else AudioDownloadDestination.PLAYLIST_FOLDER
 // displayed order and playback order agree. Remaps currentIndex to the same entry.
 internal fun sortedEntriesWithRemappedIndex(
     entries: List<PlaylistEntry>,
