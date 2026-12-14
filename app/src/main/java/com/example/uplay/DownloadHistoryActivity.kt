@@ -41,6 +41,13 @@ class DownloadHistoryActivity : AppCompatActivity() {
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         binding.toolbar.setNavigationOnClickListener { finish() }
+        binding.btnHeaderPlaylist.setOnClickListener {
+            startActivity(Intent(this, PlaylistActivity::class.java))
+        }
+        binding.btnHeaderConvert.setOnClickListener { /* already here */ }
+        binding.btnHeaderSettings.setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
 
         binding.recycler.layoutManager = LinearLayoutManager(this)
         adapter = HistoryAdapter(onActionClick = { task, action ->
