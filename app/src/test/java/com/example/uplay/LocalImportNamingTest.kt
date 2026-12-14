@@ -22,7 +22,7 @@ class LocalImportNamingTest {
         val plan = planFolderImport(tree)
 
         assertEquals(
-            listOf("Music", "Music_Jazz", "Music_Rock", "Music_Rock_Live"),
+            listOf("Music", "Jazz", "Rock", "Rock_Live"),
             plan.map { it.name }
         )
     }
@@ -38,8 +38,8 @@ class LocalImportNamingTest {
         val byName = plan.associateBy { it.name }
 
         assertEquals(listOf("top"), byName.getValue("Music").entries.map { it.title })
-        assertEquals(listOf("b"), byName.getValue("Music_Rock").entries.map { it.title })
-        assertEquals(listOf("a"), byName.getValue("Music_Rock_Live").entries.map { it.title })
+        assertEquals(listOf("b"), byName.getValue("Rock").entries.map { it.title })
+        assertEquals(listOf("a"), byName.getValue("Rock_Live").entries.map { it.title })
     }
 
     @Test fun emptyIntermediateFolderKeepsItsNameInTheChain() {
@@ -51,7 +51,7 @@ class LocalImportNamingTest {
 
         val plan = planFolderImport(tree)
 
-        assertEquals(listOf("Music", "Music_Rock_Live"), plan.map { it.name })
+        assertEquals(listOf("Music", "Rock_Live"), plan.map { it.name })
     }
 
     @Test fun foldersWithoutMediaCreateNoPlaylistButAreStillWalked() {
@@ -64,7 +64,7 @@ class LocalImportNamingTest {
 
         val plan = planFolderImport(tree)
 
-        assertEquals(listOf("Music_Deep"), plan.map { it.name })
-        assertTrue(plan.none { it.name == "Music" || it.name == "Music_Empty" })
+        assertEquals(listOf("Deep"), plan.map { it.name })
+        assertTrue(plan.none { it.name == "Music" || it.name == "Empty" })
     }
 }
