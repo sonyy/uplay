@@ -19,8 +19,8 @@ android {
         applicationId = "com.example.uplay"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.4"
+        versionCode = 7
+        versionName = "1.5"
         buildConfigField("String", "CRASH_ENDPOINT", "\"${localProps.getProperty("crash.endpoint", "")}\"")
         buildConfigField("String", "CRASH_TOKEN", "\"${localProps.getProperty("crash.token", "")}\"")
     }
