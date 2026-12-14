@@ -162,15 +162,7 @@
         android:gravity="center_vertical"
         android:padding="8dp">
 
-        <Button
-            android:id="@+id/btnSortMode"
-            style="@style/Widget.Uplay.Button"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="A-Z"
-            android:textSize="12sp" />
-
-        <TextView
+<TextView
             android:id="@+id/tvCount"
             android:layout_width="0dp"
             android:layout_height="wrap_content"

@@ -740,19 +740,6 @@ object PlaylistStore {
         return true to removed
     }
 
-    fun setSortMode(context: Context, playlistId: String, mode: String) = synchronized(lock) {
-        if (mode != "auto" && mode != "manual") return@synchronized
-        val (main, current, others) = loadLocked(context)
-        if (playlistId == MAIN_ID) {
-            persist(context, main.copy(sortMode = mode), current, others)
-        } else {
-            val pIdx = others.indexOfFirst { it.id == playlistId }
-            if (pIdx < 0) return@synchronized
-            others[pIdx] = others[pIdx].copy(sortMode = mode)
-            persist(context, main, current, others)
-        }
-    }
-
     fun moveInPlaylist(context: Context, playlistId: String, from: Int, to: Int) = synchronized(lock) {
         moveInPlaylistLocked(context, playlistId, from, to)
     }
