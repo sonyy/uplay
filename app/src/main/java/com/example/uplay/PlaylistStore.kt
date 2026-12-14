@@ -534,6 +534,29 @@ object PlaylistStore {
         created
     }
 
+    // Bulk import: one state load + one persist for the whole tree. The per-entry
+    // addToPlaylistLocked path re-reads every playlist on each call, which made a
+    // large folder import O(entries x playlists) JSON parses.
+    fun createLinkedPlaylists(context: Context, plans: List<ImportPlaylistPlan>, sourceUri: String): Int = synchronized(lock) {
+        if (plans.isEmpty()) return@synchronized 0
+        val (main, current, others) = loadLocked(context)
+        var count = 0
+        for (plan in plans) {
+            others.add(
+                NamedPlaylist(
+                    UUID.randomUUID().toString(),
+                    plan.name.ifBlank { "Playlist" },
+                    plan.entries,
+                    sourceUri = sourceUri,
+                    sourceDocId = plan.folderId?.takeIf { it.isNotBlank() }
+                )
+            )
+            count += plan.entries.size
+        }
+        persist(context, main, current, others)
+        count
+    }
+
     fun replaceEntries(context: Context, playlistId: String, entries: List<PlaylistEntry>): Boolean = synchronized(lock) {
         val (main, current, others) = loadLocked(context)
         val idx = others.indexOfFirst { it.id == playlistId }
