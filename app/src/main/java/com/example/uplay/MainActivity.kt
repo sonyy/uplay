@@ -279,12 +279,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Folder-linked playlist: also download the audio file INTO that folder, so the
-    // folder sync keeps it as a real local file (same result as a normal play's
-    // pointer, but as a file on disk in the playlist's folder).
     private fun downloadIntoFolderIfLinked(playlistId: String, entry: PlaylistEntry) {
-        val target = PlaylistStore.playlists(this).firstOrNull { it.id == playlistId } ?: return
-        if (target.sourceUri.isNullOrBlank()) return
         lifecycleScope.launch(Dispatchers.IO) {
             val path = runCatching {
                 downloadAudioIntoPlaylistFolder(this@MainActivity, playlistId, entry)
