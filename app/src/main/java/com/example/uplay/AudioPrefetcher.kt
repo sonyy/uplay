@@ -275,8 +275,6 @@ object AudioPrefetcher {
         }
         val cached: File? = file
         if (cached != null) {
-            // #7a: keep the downloaded file in the configured download folder.
-            // SaveFolder returns the public path; playback then starts from there.
             val saved = runCatching {
                 val ext = (entry.formatSuffix ?: cached.extension).lowercase().ifBlank { "m4a" }
                 val mime = when (ext) {
@@ -287,8 +285,22 @@ object AudioPrefetcher {
                     else -> "audio/mp4"
                 }
                 val base = entry.title.ifBlank { entry.videoUrl }
-                    .replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(80)
-                com.example.uplay.download.SaveFolder.write(app, cached, "$base.$ext", mime)
+                    .replace(Regex("[\\/:*?\"<>|]"), "_").trim().take(80)
+                val folderPl = if (folderLinkedDestinationForEntry(app, entry) == AudioDownloadDestination.PLAYLIST_FOLDER) {
+                    PlaylistStore.playlists(app).firstOrNull { p ->
+                        audioDownloadDestination(p) == AudioDownloadDestination.PLAYLIST_FOLDER &&
+                            p.entries.any { it.videoUrl == entry.videoUrl }
+                    }
+                } else null
+                val treePath = folderPl?.sourceUri?.takeIf { it.isNotBlank() }?.let { src ->
+                    runCatching {
+                        com.example.uplay.download.SaveFolder.writeToTree(
+                            app, android.net.Uri.parse(src), cached, "$base.$ext", mime, folderPl.sourceDocId
+                        )
+                    }.getOrNull()
+                }
+                if (!treePath.isNullOrBlank()) File(treePath)
+                else com.example.uplay.download.SaveFolder.write(app, cached, "$base.$ext", mime)
             }.getOrNull()
             PlaylistStore.updateLocalPath(app, entry.videoUrl, (saved ?: cached).absolutePath)
         }

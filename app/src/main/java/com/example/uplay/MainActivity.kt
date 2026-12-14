@@ -247,7 +247,11 @@ class MainActivity : AppCompatActivity() {
                     resolveAudioPointer(entry) { enriched ->
                         val idx = PlaylistStore.addToPlaylist(this, target.id, enriched)
                         downloadIntoFolderIfLinked(target.id, enriched)
-                        AudioPrefetcher.prefetch(this, enriched)
+                        if (audioDownloadDestination(
+                                PlaylistStore.playlists(this).firstOrNull { it.id == target.id } ?: return@resolveAudioPointer
+                            ) == AudioDownloadDestination.SETTINGS_LOCATION) {
+                            AudioPrefetcher.prefetch(this, enriched)
+                        }
                     val pos = if (idx >= 0) idx + 1 else target.entries.size + 1
                     Toast.makeText(this, "Ditambah ke ${target.name} (#$pos)", Toast.LENGTH_SHORT).show()
                     // Land on the playlist just added to (the screen otherwise reopens on
@@ -304,7 +308,11 @@ class MainActivity : AppCompatActivity() {
                 resolveAudioPointer(entry) { enriched ->
                     PlaylistStore.addToPlaylist(this, created.id, enriched)
                     downloadIntoFolderIfLinked(created.id, enriched)
-                    AudioPrefetcher.prefetch(this, enriched)
+                    if (audioDownloadDestination(
+                            PlaylistStore.playlists(this).firstOrNull { it.id == created.id } ?: return@resolveAudioPointer
+                        ) == AudioDownloadDestination.SETTINGS_LOCATION) {
+                        AudioPrefetcher.prefetch(this, enriched)
+                    }
                     Toast.makeText(this, "Ditambah ke ${created.name}", Toast.LENGTH_SHORT).show()
                     startActivity(
                         Intent(this, PlaylistActivity::class.java)
