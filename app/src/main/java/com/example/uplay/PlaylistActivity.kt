@@ -194,15 +194,16 @@ class PlaylistActivity : AppCompatActivity() {
         val label = TextView(this).apply {
             text = if (createPlaylists) "Menyiapkan import…" else "Menambahkan file…"
             setPadding(0, 0, 0, 24)
+            maxLines = 2
         }
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             isIndeterminate = true
         }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(64, 48, 64, 8)
-            addView(label)
-            addView(bar)
+            setPadding(24, 24, 24, 8)
+            addView(label, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         importDialog?.dismiss()
         importDialog = AlertDialog.Builder(this)
