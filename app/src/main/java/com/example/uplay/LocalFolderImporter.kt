@@ -7,8 +7,8 @@ import androidx.documentfile.provider.DocumentFile
 import java.io.File
 
 // SAF folder import (#6): picked folder -> one playlist of pointer entries
-// (content URIs, no copy/convert); each immediate subfolder -> its own playlist.
-// ponytail: one level deep only — nested subfolders of subfolders are not recursed.
+// (content URIs, no copy/convert). Every subfolder at any depth becomes its own
+// playlist, named by its folder chain joined with "_" (#147).
 // Komposisi folder hasil importTree: parent hanya file langsungnya,
 // tiap anak hanya file langsungnya (tanpa bocor antarfolder).
 data class DirectChildren(val parent: List<PlaylistEntry>, val children: List<List<PlaylistEntry>>)
@@ -17,6 +17,41 @@ fun partitionDirectChildren(
     parent: List<PlaylistEntry>,
     children: List<List<PlaylistEntry>>
 ): DirectChildren = DirectChildren(parent, children)
+
+data class MediaFolder(
+    val id: String,
+    val name: String,
+    val files: List<PlaylistEntry>,
+    val children: List<MediaFolder>
+)
+
+data class ImportPlaylistPlan(
+    val folderId: String?,
+    val name: String,
+    val entries: List<PlaylistEntry>
+)
+
+// User contract (#147): root keeps its name, deeper folders join their chain
+// with "_" (Root_Child_Grandchild); folders with no direct media get no playlist.
+fun planFolderImport(root: MediaFolder): List<ImportPlaylistPlan> {
+    val out = ArrayList<ImportPlaylistPlan>()
+    fun walk(folder: MediaFolder, chain: List<String>, isRoot: Boolean) {
+        val name = if (isRoot) folder.name else (chain + folder.name).joinToString("_")
+        if (folder.files.isNotEmpty()) {
+            out.add(
+                ImportPlaylistPlan(
+                    folderId = if (isRoot) null else folder.id,
+                    name = name,
+                    entries = folder.files.sortedBy { it.title.lowercase() }
+                )
+            )
+        }
+        val nextChain = if (isRoot) listOf(folder.name) else chain + folder.name
+        folder.children.sortedBy { it.name.lowercase() }.forEach { walk(it, nextChain, false) }
+    }
+    walk(root, emptyList(), true)
+    return out
+}
 
 object LocalFolderImporter {
 
@@ -49,42 +84,42 @@ object LocalFolderImporter {
     // sebagai tree URI root + document id anak, bukan tree URI anak yang tak bergrant.
     fun importTree(context: Context, treeUri: Uri, onProgress: ((done: Int, total: Int) -> Unit)? = null): Int {
         val root = DocumentFile.fromTreeUri(context, treeUri) ?: return 0
-        var count = 0
-        val rootEntries = ArrayList<PlaylistEntry>()
-        val folders = ArrayList<DocumentFile>()
         onProgress?.invoke(0, 0)
-        for (child in root.listFiles()) {
-            if (child.isDirectory) folders.add(child) else entryForFile(child)?.let { rootEntries.add(it) }
+        var scanned = 0
+        val plan = planFolderImport(readMediaFolder(root) { onProgress?.invoke(++scanned, 0) })
+        var count = 0
+        for ((idx, item) in plan.withIndex()) {
+            val created = PlaylistStore.createLinkedPlaylist(context, item.name, treeUri.toString(), item.folderId)
+            PlaylistStore.addManyToPlaylist(context, created.id, item.entries)
+            count += item.entries.size
+            onProgress?.invoke(idx + 1, plan.size)
         }
-        val total = folders.size + 1
-        val subPlaylists = ArrayList<Pair<DocumentFile, List<PlaylistEntry>>>()
-        for ((idx, folder) in folders.withIndex()) {
-            val sub = folder.listFiles().mapNotNull { entryForFile(it) }.sortedBy { it.title.lowercase() }
-            if (sub.isNotEmpty()) subPlaylists.add(folder to sub)
-            onProgress?.invoke(idx + 1, total)
-        }
-        val groups = partitionDirectChildren(rootEntries, subPlaylists.map { it.second })
-        if (groups.parent.isNotEmpty()) {
-            val sorted = groups.parent.sortedBy { it.title.lowercase() }
-            val created = PlaylistStore.createLinkedPlaylist(context, root.name ?: "Folder lokal", root.uri.toString())
-            PlaylistStore.addManyToPlaylist(context, created.id, sorted)
-            count += sorted.size
-        }
-        for ((idx, folder) in subPlaylists.withIndex()) {
-            val entries = groups.children.getOrNull(idx).orEmpty()
-            if (entries.isEmpty()) continue
-            val childDocId = runCatching { DocumentsContract.getDocumentId(folder.first.uri) }.getOrNull()
-            val created = PlaylistStore.createLinkedPlaylist(
-                context,
-                folder.first.name ?: "Folder",
-                root.uri.toString(),
-                childDocId
-            )
-            PlaylistStore.addManyToPlaylist(context, created.id, entries)
-            count += entries.size
-        }
-        onProgress?.invoke(total, total)
         return count
+    }
+
+    private fun readMediaFolder(
+        folder: DocumentFile,
+        docId: String? = null,
+        onFolder: (() -> Unit)? = null
+    ): MediaFolder {
+        onFolder?.invoke()
+        val files = ArrayList<PlaylistEntry>()
+        val subs = ArrayList<MediaFolder>()
+        val children = runCatching { folder.listFiles().toList() }.getOrDefault(emptyList())
+        for (child in children) {
+            if (child.isDirectory) {
+                val childId = runCatching { DocumentsContract.getDocumentId(child.uri) }.getOrNull()
+                if (childId != null) subs.add(readMediaFolder(child, childId, onFolder))
+            } else {
+                entryForFile(child)?.let { files.add(it) }
+            }
+        }
+        return MediaFolder(
+            id = docId.orEmpty(),
+            name = folder.name ?: "Folder",
+            files = files,
+            children = subs
+        )
     }
 
     // null = folder tidak terbaca (bukan tree URI, grant hilang, provider error).
