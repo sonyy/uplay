@@ -3,7 +3,6 @@ package com.example.uplay
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
-import androidx.documentfile.provider.DocumentFile
 import java.io.File
 
 // SAF folder import (#6): picked folder -> one playlist of pointer entries
@@ -64,11 +63,40 @@ object LocalFolderImporter {
         return ext in AUDIO_EXT || ext in VIDEO_EXT
     }
 
-    fun entryForFile(file: DocumentFile): PlaylistEntry? {
-        if (!file.isFile) return null
-        val name = file.name ?: return null
-        if (!isMediaFile(name)) return null
-        val uri = file.uri.toString()
+    private data class ChildDoc(val id: String, val name: String, val isDir: Boolean)
+
+    // One ContentResolver.query per folder. DocumentFile.listFiles() + isDirectory
+    // + name issues a separate provider query per property per child, which is what
+    // made big tree imports crawl; the cursor already carries everything we need.
+    private fun childDocuments(context: Context, treeUri: Uri, docId: String): List<ChildDoc> {
+        val childrenUri = runCatching {
+            DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+        }.getOrNull() ?: return emptyList()
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_FLAGS
+        )
+        return runCatching {
+            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { c ->
+                val out = ArrayList<ChildDoc>(c.count)
+                while (c.moveToNext()) {
+                    val id = c.getString(0) ?: continue
+                    val name = c.getString(1) ?: continue
+                    // Some providers (cloud/WebDAV) do not report MIME_TYPE_DIR; the
+                    // dir flag is the documented fallback.
+                    val isDir = c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR ||
+                        (c.getLong(3) and DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE.toLong()) != 0L
+                    out.add(ChildDoc(id, name, isDir))
+                }
+                out
+            } ?: emptyList()
+        }.getOrDefault(emptyList())
+    }
+
+    private fun entryForChild(treeUri: Uri, childId: String, name: String): PlaylistEntry {
+        val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId).toString()
         return PlaylistEntry(
             videoUrl = uri,
             title = name.substringBeforeLast('.', name),
@@ -78,48 +106,57 @@ object LocalFolderImporter {
         )
     }
 
+    private fun treeRootId(treeUri: Uri): String? =
+        runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
+
+    private fun documentName(context: Context, treeUri: Uri, docId: String): String? {
+        val docUri = runCatching { DocumentsContract.buildDocumentUriUsingTree(treeUri, docId) }.getOrNull()
+            ?: return null
+        return runCatching {
+            context.contentResolver.query(
+                docUri,
+                arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                null, null, null
+            )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull()
+    }
+
     // Import whole tree: one playlist for root files + one playlist per subfolder.
     // Playlists remember their source folder URI so they can be re-synced (#17).
     // Sumber selalu tree URI root yang punya grant persisten; subfolder disimpan
     // sebagai tree URI root + document id anak, bukan tree URI anak yang tak bergrant.
     fun importTree(context: Context, treeUri: Uri, onProgress: ((done: Int, total: Int) -> Unit)? = null): Int {
-        val root = DocumentFile.fromTreeUri(context, treeUri) ?: return 0
+        val rootId = treeRootId(treeUri) ?: return 0
         onProgress?.invoke(0, 0)
         var scanned = 0
-        val plan = planFolderImport(readMediaFolder(root) { onProgress?.invoke(++scanned, 0) })
-        var count = 0
-        for ((idx, item) in plan.withIndex()) {
-            val created = PlaylistStore.createLinkedPlaylist(context, item.name, treeUri.toString(), item.folderId)
-            PlaylistStore.addManyToPlaylist(context, created.id, item.entries)
-            count += item.entries.size
-            onProgress?.invoke(idx + 1, plan.size)
-        }
+        val rootName = documentName(context, treeUri, rootId) ?: "Folder"
+        val plan = planFolderImport(
+            readMediaFolder(context, treeUri, rootId, rootName) { onProgress?.invoke(++scanned, 0) }
+        )
+        onProgress?.invoke(0, plan.size)
+        val count = PlaylistStore.createLinkedPlaylists(context, plan, treeUri.toString())
+        onProgress?.invoke(plan.size, plan.size)
         return count
     }
 
     private fun readMediaFolder(
-        folder: DocumentFile,
-        docId: String? = null,
+        context: Context,
+        treeUri: Uri,
+        docId: String,
+        name: String,
         onFolder: (() -> Unit)? = null
     ): MediaFolder {
         onFolder?.invoke()
         val files = ArrayList<PlaylistEntry>()
         val subs = ArrayList<MediaFolder>()
-        val children = runCatching { folder.listFiles().toList() }.getOrDefault(emptyList())
-        for (child in children) {
-            if (child.isDirectory) {
-                val childId = runCatching { DocumentsContract.getDocumentId(child.uri) }.getOrNull()
-                if (childId != null) subs.add(readMediaFolder(child, childId, onFolder))
-            } else {
-                entryForFile(child)?.let { files.add(it) }
+        for (child in childDocuments(context, treeUri, docId)) {
+            if (child.isDir) {
+                subs.add(readMediaFolder(context, treeUri, child.id, child.name, onFolder))
+            } else if (isMediaFile(child.name)) {
+                files.add(entryForChild(treeUri, child.id, child.name))
             }
         }
-        return MediaFolder(
-            id = docId.orEmpty(),
-            name = folder.name ?: "Folder",
-            files = files,
-            children = subs
-        )
+        return MediaFolder(id = docId, name = name, files = files, children = subs)
     }
 
     // null = folder tidak terbaca (bukan tree URI, grant hilang, provider error).
@@ -227,10 +264,10 @@ object LocalFolderImporter {
     // Import semua file audio/video (1 level) ke playlist target — tanpa buat playlist baru.
     // Deduplikasi berdasarkan videoUrl.
     fun importMediaInto(context: Context, treeUri: Uri, targetPlaylistId: String): Int {
-        val root = DocumentFile.fromTreeUri(context, treeUri) ?: return 0
+        val rootId = treeRootId(treeUri) ?: return 0
         val found = ArrayList<PlaylistEntry>()
-        for (child in root.listFiles()) {
-            if (child.isFile) entryForFile(child)?.let { found.add(it) }
+        for (child in childDocuments(context, treeUri, rootId)) {
+            if (!child.isDir && isMediaFile(child.name)) found.add(entryForChild(treeUri, child.id, child.name))
         }
         val targetUrl = targetPlaylistId
         val existingUrls = PlaylistStore.playlists(context)
