@@ -1,6 +1,7 @@
 package com.example.uplay
 
 import android.app.Activity
+import android.util.Log
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -211,7 +212,7 @@ class PlaylistActivity : AppCompatActivity() {
             .setCancelable(false)
             .show()
         lifecycleScope.launch(Dispatchers.IO) {
-            val count = runCatching {
+            val count = try {
                 if (createPlaylists) {
                     LocalFolderImporter.importTree(this@PlaylistActivity, treeUri) { done, total ->
                         runOnUiThread {
@@ -228,7 +229,10 @@ class PlaylistActivity : AppCompatActivity() {
                 } else {
                     LocalFolderImporter.importMediaInto(this@PlaylistActivity, treeUri, targetPlaylist)
                 }
-            }.getOrDefault(0)
+            } catch (e: Exception) {
+                Log.e("PlaylistActivity", "Import failed", e)
+                0
+            }
             withContext(Dispatchers.Main) {
                 importDialog?.dismiss()
                 importDialog = null
