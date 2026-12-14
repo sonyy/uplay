@@ -219,7 +219,9 @@ class PlaylistActivity : AppCompatActivity() {
                                 bar.isIndeterminate = false
                                 bar.max = total
                                 bar.progress = done
-                                label.text = "Memindai folder $done dari $total…"
+                                label.text = "Menyiapkan playlist $done dari $total…"
+                            } else if (done > 0) {
+                                label.text = "Memindai folder $done…"
                             }
                         }
                     }
