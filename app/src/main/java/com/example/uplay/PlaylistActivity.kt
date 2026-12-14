@@ -75,8 +75,18 @@ class PlaylistActivity : AppCompatActivity() {
 
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        supportActionBar?.subtitle = "build ${BuildConfig.VERSION_NAME}"
         binding.toolbar.setNavigationOnClickListener { finish() }
+        binding.btnHeaderPlaylist.setOnClickListener {
+            selectedPlaylistId = PlaylistStore.MAIN_ID
+            PlaylistStore.setActivePlaylistId(this, PlaylistStore.MAIN_ID)
+            render()
+        }
+        binding.btnHeaderConvert.setOnClickListener {
+            startActivity(Intent(this, DownloadHistoryActivity::class.java))
+        }
+        binding.btnHeaderSettings.setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
 
         PlaylistStore.load(this)
         AudioPrefetcher.prefetchAll(this)
