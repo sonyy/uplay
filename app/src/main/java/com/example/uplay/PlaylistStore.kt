@@ -124,7 +124,8 @@ suspend fun downloadAudioIntoPlaylistFolder(
                 android.net.Uri.parse(treeUri),
                 srcFile,
                 "$base.$ext",
-                mime
+                mime,
+                playlist.sourceDocId
             )
         }
         AudioDownloadDestination.SETTINGS_LOCATION ->
@@ -174,6 +175,14 @@ enum class AudioDownloadDestination { PLAYLIST_FOLDER, SETTINGS_LOCATION }
 fun audioDownloadDestination(playlist: NamedPlaylist): AudioDownloadDestination =
     if (playlist.sourceUri?.trim().isNullOrBlank()) AudioDownloadDestination.SETTINGS_LOCATION
     else AudioDownloadDestination.PLAYLIST_FOLDER
+
+// Which destination an entry's cached file should land in: its first folder-linked
+// playlist if it belongs to one, otherwise the Settings save location.
+internal fun folderLinkedDestinationForEntry(context: android.content.Context, entry: PlaylistEntry): AudioDownloadDestination {
+    val linked = PlaylistStore.playlists(context)
+        .firstOrNull { pl -> audioDownloadDestination(pl) == AudioDownloadDestination.PLAYLIST_FOLDER && pl.entries.any { it.videoUrl == entry.videoUrl } }
+    return if (linked != null) AudioDownloadDestination.PLAYLIST_FOLDER else AudioDownloadDestination.SETTINGS_LOCATION
+}
 // displayed order and playback order agree. Remaps currentIndex to the same entry.
 internal fun sortedEntriesWithRemappedIndex(
     entries: List<PlaylistEntry>,
