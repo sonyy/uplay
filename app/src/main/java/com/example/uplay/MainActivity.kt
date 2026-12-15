@@ -96,7 +96,6 @@ class MainActivity : AppCompatActivity() {
                 }
                 adapter.refreshPlayingIcons()
                 binding.playerPanel.bind(st)
-                binding.playerPanel.visibility = if (st.videoUrl != null) View.VISIBLE else View.GONE
             }
         }
         lifecycleScope.launch {
