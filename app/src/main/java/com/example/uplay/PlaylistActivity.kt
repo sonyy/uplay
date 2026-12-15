@@ -52,6 +52,7 @@ class PlaylistActivity : AppCompatActivity() {
     private var suppressSpinner = false
     private var importFolderLauncher: ActivityResultLauncher<Intent>? = null
     private var createPlaylistFromFolderLauncher: ActivityResultLauncher<Intent>? = null
+    private var importFilesLauncher: ActivityResultLauncher<Intent>? = null
     private var importDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,6 +73,18 @@ class PlaylistActivity : AppCompatActivity() {
             if (result.resultCode == Activity.RESULT_OK) {
                 val treeUri = result.data?.data ?: return@registerForActivityResult
                 startFolderImport(treeUri, createPlaylists = true)
+            }
+        }
+        importFilesLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            if (result.resultCode == Activity.RESULT_OK) {
+                val uris = collectPickedUris(result.data)
+                if (uris.isNotEmpty()) {
+                    showFilesDestinationChooser(uris)
+                } else {
+                    Toast.makeText(this, "Tidak ada file terpilih", Toast.LENGTH_SHORT).show()
+                }
             }
         }
         binding = ActivityPlaylistBinding.inflate(layoutInflater)
@@ -308,8 +321,12 @@ class PlaylistActivity : AppCompatActivity() {
             return
         }
         AlertDialog.Builder(this)
-            .setTitle("Import folder")
-            .setItems(arrayOf("Buat playlist baru", "Tambah ke playlist aktif")) { _, which ->
+            .setTitle("Import")
+            .setItems(arrayOf("Buat playlist baru (folder)", "Tambah ke playlist aktif (folder)", "Pilih multiple files")) { _, which ->
+                if (which == 2) {
+                    launchMultiFiles()
+                    return@setItems
+                }
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
                     addFlags(
                         Intent.FLAG_GRANT_READ_URI_PERMISSION or
@@ -325,6 +342,129 @@ class PlaylistActivity : AppCompatActivity() {
             }
             .setNegativeButton("Batal", null)
             .show()
+    }
+
+    private fun launchMultiFiles() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "video/*"))
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+        }
+        importFilesLauncher?.launch(intent)
+    }
+
+    private fun collectPickedUris(data: Intent?): List<Uri> {
+        if (data == null) return emptyList()
+        val out = ArrayList<Uri>()
+        val clip = data.clipData
+        if (clip != null) {
+            for (i in 0 until clip.itemCount) {
+                clip.getItemAt(i).uri?.let { out.add(it) }
+            }
+        }
+        if (out.isEmpty()) {
+            data.data?.let { out.add(it) }
+        }
+        return out
+    }
+
+    private fun showFilesDestinationChooser(uris: List<Uri>) {
+        AlertDialog.Builder(this)
+            .setTitle("Import ${uris.size} file")
+            .setItems(arrayOf("Buat playlist baru", "Tambah ke playlist aktif")) { _, which ->
+                if (which == 0) {
+                    showNewPlaylistNameDialog { name ->
+                        startFilesImport(uris, createNewPlaylist = true, newName = name)
+                    }
+                } else {
+                    startFilesImport(uris, createNewPlaylist = false, newName = null)
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun showNewPlaylistNameDialog(onConfirm: (String) -> Unit) {
+        val input = EditText(this).apply {
+            hint = "Nama playlist baru"
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Buat playlist baru")
+            .setView(input)
+            .setPositiveButton("Buat") { _, _ ->
+                onConfirm(input.text?.toString()?.trim().orEmpty())
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun startFilesImport(uris: List<Uri>, createNewPlaylist: Boolean, newName: String?) {
+        if (uris.isEmpty()) {
+            Toast.makeText(this, "Tidak ada file terpilih", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // Take persistable permissions so entries remain readable after reboot.
+        uris.forEach { uri ->
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+        val targetPlaylist = selectedPlaylistId
+        if (!createNewPlaylist && targetPlaylist.isBlank()) {
+            Toast.makeText(this, "Pilih playlist tujuan dulu", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val label = TextView(this).apply {
+            text = "Menambahkan ${uris.size} file…"
+            setPadding(0, 0, 0, 24)
+        }
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(64, 48, 64, 8)
+            addView(label)
+            addView(bar)
+        }
+        importDialog?.dismiss()
+        importDialog = AlertDialog.Builder(this)
+            .setTitle("Import file")
+            .setView(box)
+            .setCancelable(false)
+            .show()
+        lifecycleScope.launch(Dispatchers.IO) {
+            val count = try {
+                if (createNewPlaylist) {
+                    LocalFolderImporter.importFilesAsNewPlaylist(this@PlaylistActivity, uris, newName.orEmpty())
+                } else {
+                    LocalFolderImporter.importFilesInto(this@PlaylistActivity, uris, targetPlaylist)
+                }
+            } catch (e: Exception) {
+                Log.e("PlaylistActivity", "Import files failed", e)
+                0
+            }
+            withContext(Dispatchers.Main) {
+                importDialog?.dismiss()
+                importDialog = null
+                if (count > 0) {
+                    Toast.makeText(
+                        this@PlaylistActivity,
+                        if (createNewPlaylist) "Playlist baru dibuat: $count file" else "Ditambah ke playlist aktif: $count file",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    render()
+                } else {
+                    Toast.makeText(this@PlaylistActivity, "Tidak ada file audio/video baru ditemukan", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 
     private fun currentPlaylist(): NamedPlaylist {

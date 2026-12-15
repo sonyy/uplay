@@ -313,6 +313,54 @@ object LocalFolderImporter {
         else PlaylistStore.addManyToPlaylist(context, targetUrl, newEntries)
     }
 
+    suspend fun importFilesInto(context: Context, uris: List<Uri>, targetPlaylistId: String): Int = withContext(Dispatchers.IO) {
+        if (uris.isEmpty()) return@withContext 0
+        val found = ArrayList<PlaylistEntry>()
+        for (uri in uris) {
+            val name = displayNameOf(context, uri) ?: continue
+            if (!isMediaFile(name)) continue
+            found.add(entryForDocument(uri, name))
+        }
+        val existingUrls = PlaylistStore.playlists(context)
+            .firstOrNull { it.id == targetPlaylistId }?.entries?.map { it.videoUrl } ?: emptyList()
+        val newEntries = found.distinctBy { it.videoUrl }.filter { it.videoUrl !in existingUrls }
+        if (newEntries.isEmpty()) 0
+        else PlaylistStore.addManyToPlaylist(context, targetPlaylistId, newEntries)
+    }
+
+    suspend fun importFilesAsNewPlaylist(context: Context, uris: List<Uri>, name: String): Int = withContext(Dispatchers.IO) {
+        if (uris.isEmpty()) return@withContext 0
+        val entries = ArrayList<PlaylistEntry>()
+        for (uri in uris) {
+            val display = displayNameOf(context, uri) ?: continue
+            if (!isMediaFile(display)) continue
+            entries.add(entryForDocument(uri, display))
+        }
+        val distinct = entries.distinctBy { it.videoUrl }
+        if (distinct.isEmpty()) return@withContext 0
+        val playlistName = name.ifBlank { "Playlist baru" }
+        val created = PlaylistStore.createPlaylist(context, playlistName)
+        PlaylistStore.addManyToPlaylist(context, created.id, distinct)
+        distinct.size
+    }
+
+    private fun displayNameOf(context: Context, uri: Uri): String? = runCatching {
+        context.contentResolver.query(
+            uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null
+        )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    }.getOrNull()
+
+    private fun entryForDocument(uri: Uri, name: String): PlaylistEntry {
+        val uriStr = uri.toString()
+        return PlaylistEntry(
+            videoUrl = uriStr,
+            title = name.substringBeforeLast('.', name),
+            uploader = "File lokal",
+            formatSuffix = name.substringAfterLast('.', "").lowercase().ifBlank { null },
+            localUri = uriStr
+        )
+    }
+
     fun localUriOf(entry: PlaylistEntry): Uri? =
         entry.localUri?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
 
