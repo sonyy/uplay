@@ -84,6 +84,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var focusPausedByExternal = false
     private var playingLocalFile = false
     private var fellBackToStream = false
+    private var retriedExpiredStream = false
     private var pendingSeekMs = 0L
     private var seekApplied = false
     private var pendingPlay = true
@@ -230,6 +231,23 @@ class VideoPlayerActivity : AppCompatActivity() {
                     ).show()
                     resolveAndPlay(exo, pageUrl)
                     return
+                }
+                // Expired signed YouTube stream URLs often surface as HTTP 403/410.
+                // Re-resolve once and retry instead of failing the whole playback.
+                if (!retriedExpiredStream && pageUrl != null) {
+                    val isExpired = error.errorCodeName.contains("BAD_HTTP_STATUS") ||
+                        error.message?.contains("403") == true ||
+                        error.message?.contains("410") == true
+                    if (isExpired) {
+                        retriedExpiredStream = true
+                        Toast.makeText(
+                            this@VideoPlayerActivity,
+                            "Link video kedaluwarsa, memuat ulang...",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        resolveAndPlay(exo, pageUrl)
+                        return
+                    }
                 }
                 reportVideoFailure("player error ${error.errorCodeName}: ${error.message ?: ""}")
                 Toast.makeText(
