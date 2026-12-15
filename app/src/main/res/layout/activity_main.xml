@@ -110,6 +110,13 @@
 
     </LinearLayout>
 
+    <LinearLayout
+        android:id="@+id/contentContainer"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
     <ProgressBar
         android:id="@+id/progress"
         style="?android:attr/progressBarStyleHorizontal"
@@ -174,4 +181,5 @@
         android:layout_height="wrap_content"
         android:visibility="gone" />
 
+    </LinearLayout>
 </LinearLayout>

@@ -72,34 +72,44 @@
             android:contentDescription="Pengaturan" />
     </LinearLayout>
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/recycler"
+    <LinearLayout
+        android:id="@+id/contentContainer"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:padding="8dp"
-        android:clipToPadding="false" />
+        android:orientation="vertical">
 
-    <TextView
-        android:id="@+id/emptyState"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:gravity="center"
-        android:padding="24dp"
-        android:text="Belum ada hasil convert"
-        android:textColor="#8A93A3"
-        android:textSize="14sp"
-        android:visibility="gone" />
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/recycler"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:padding="8dp"
+            android:clipToPadding="false" />
 
-    <Button
-        android:id="@+id/btnClearCompleted"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:minHeight="48dp"
-        android:layout_margin="16dp"
-        android:text="Hapus yang selesai"
-        android:background="@drawable/bg_button"
-        android:textColor="#E3E3E3"
-        android:visibility="gone" />
+        <TextView
+            android:id="@+id/emptyState"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:padding="24dp"
+            android:text="Belum ada hasil convert"
+            android:textColor="#8A93A3"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btnClearCompleted"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:layout_margin="16dp"
+            android:text="Hapus yang selesai"
+            android:background="@drawable/bg_button"
+            android:textColor="#E3E3E3"
+            android:visibility="gone" />
+
+    </LinearLayout>
 
 </LinearLayout>
