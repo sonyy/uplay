@@ -13,9 +13,9 @@
         android:id="@+id/ivDrag"
         android:layout_width="24dp"
         android:layout_height="24dp"
-        android:src="@android:drawable/ic_menu_sort_by_size"
+        android:src="@drawable/ic_drag"
         android:contentDescription="Geser untuk urutkan ulang"
-        app:tint="#7A8496" />
+        app:tint="#E3E3E3" />
 
     <LinearLayout
         android:layout_width="0dp"
@@ -92,7 +92,7 @@
         android:layout_width="36dp"
         android:layout_height="36dp"
         android:background="?attr/selectableItemBackgroundBorderless"
-        android:src="@android:drawable/ic_media_play"
+        android:src="@drawable/ic_play"
         android:contentDescription="Putar"
         android:scaleType="fitCenter"
         android:padding="7dp"
@@ -116,7 +116,7 @@
         android:layout_height="36dp"
         android:layout_marginStart="2dp"
         android:background="?attr/selectableItemBackgroundBorderless"
-        android:src="@android:drawable/stat_sys_download"
+        android:src="@drawable/ic_download"
         android:contentDescription="Download"
         android:scaleType="fitCenter"
         android:padding="7dp"
@@ -128,7 +128,7 @@
         android:layout_height="36dp"
         android:layout_marginStart="2dp"
         android:background="?attr/selectableItemBackgroundBorderless"
-        android:src="@android:drawable/ic_menu_add"
+        android:src="@drawable/ic_add"
         android:contentDescription="Tambah ke playlist lain"
         android:scaleType="fitCenter"
         android:padding="7dp"

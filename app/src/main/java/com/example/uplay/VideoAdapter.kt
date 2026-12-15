@@ -75,7 +75,7 @@ class VideoAdapter(
         val isCurrent = playingUrlProvider() == item.url
         val activelyPlaying = isCurrent && isActivelyPlayingProvider()
         holder.btnPlay.setImageResource(
-            if (activelyPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+            if (activelyPlaying) R.drawable.ic_pause2 else R.drawable.ic_play
         )
         holder.btnPlay.contentDescription = if (activelyPlaying) "Jeda audio" else "Putar audio"
         holder.btnPlay.setOnClickListener { onPlayClick(item) }

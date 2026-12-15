@@ -1056,7 +1056,7 @@ class PlaylistAdapter(
         val row = rowPlaybackFor(entry.videoUrl, st)
         val active = row == RowPlayback.PLAYING || row == RowPlayback.LOADING
         holder.btnPlayPause.setImageResource(
-            if (active) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+            if (active) R.drawable.ic_pause2 else R.drawable.ic_play
         )
         holder.btnPlayPause.contentDescription = when (row) {
             RowPlayback.PLAYING -> "Jeda"
@@ -1230,7 +1230,7 @@ class PlaylistSearchAdapter(
         val entry = hit.entry
         holder.ivIcon.setImageResource(
             if (hit.kind == PlaylistSearchHit.Kind.PLAYLIST) R.drawable.ic_playlist
-            else android.R.drawable.ic_media_play
+            else R.drawable.ic_play
         )
         holder.tvTitle.text = if (hit.kind == PlaylistSearchHit.Kind.PLAYLIST) {
             hit.playlistName
