@@ -111,8 +111,14 @@ class MainActivity : AppCompatActivity() {
             if (currentQuery.isNotBlank()) doSearch() else binding.swipeRefresh.isRefreshing = false
         }
         binding.btnDownloads.setOnClickListener { showDownloadHistory() } // opens Daftar Convert
-        binding.btnPlaylist.setOnClickListener { startActivity(Intent(this, PlaylistActivity::class.java)) }
-        binding.btnSettingsQuick.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        binding.btnPlaylist.setOnClickListener {
+            startActivity(Intent(this, PlaylistActivity::class.java))
+            overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
+        }
+        binding.btnSettingsQuick.setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+            overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
+        }
         setupSuggestions()
 
         binding.emptyState.text = "Cari video YouTube lalu download MP3/video.\nTanpa API key, tanpa layanan berbayar."
@@ -460,6 +466,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showDownloadHistory() {
         startActivity(Intent(this, DownloadHistoryActivity::class.java))
+        overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
     }
 
 

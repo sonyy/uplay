@@ -62,13 +62,19 @@ class SettingsActivity : AppCompatActivity() {
         prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
         setSupportActionBar(binding.toolbar)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        binding.toolbar.setNavigationOnClickListener { finish() }
+        supportActionBar?.setDisplayHomeAsUpEnabled(false)
+        binding.btnHeaderHome.setOnClickListener {
+            startActivity(Intent(this, MainActivity::class.java))
+            overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
+            finish()
+        }
         binding.btnHeaderPlaylist.setOnClickListener {
             startActivity(Intent(this, PlaylistActivity::class.java))
+            overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
         }
         binding.btnHeaderConvert.setOnClickListener {
             startActivity(Intent(this, DownloadHistoryActivity::class.java))
+            overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
         }
         binding.btnHeaderSettings.setOnClickListener { /* already here */ }
 
