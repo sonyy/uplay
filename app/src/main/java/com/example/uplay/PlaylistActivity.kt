@@ -77,8 +77,12 @@ class PlaylistActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         setSupportActionBar(binding.toolbar)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        binding.toolbar.setNavigationOnClickListener { finish() }
+        supportActionBar?.setDisplayHomeAsUpEnabled(false)
+        binding.btnHeaderHome.setOnClickListener {
+            startActivity(Intent(this, MainActivity::class.java))
+            overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
+            finish()
+        }
         binding.btnHeaderPlaylist.setOnClickListener {
             selectedPlaylistId = PlaylistStore.MAIN_ID
             PlaylistStore.setActivePlaylistId(this, PlaylistStore.MAIN_ID)
@@ -86,9 +90,11 @@ class PlaylistActivity : AppCompatActivity() {
         }
         binding.btnHeaderConvert.setOnClickListener {
             startActivity(Intent(this, DownloadHistoryActivity::class.java))
+            overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
         }
         binding.btnHeaderSettings.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
+            overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
         }
 
         PlaylistStore.load(this)

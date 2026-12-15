@@ -39,14 +39,20 @@ class DownloadHistoryActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         setSupportActionBar(binding.toolbar)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        binding.toolbar.setNavigationOnClickListener { finish() }
+        supportActionBar?.setDisplayHomeAsUpEnabled(false)
+        binding.btnHeaderHome.setOnClickListener {
+            startActivity(Intent(this, MainActivity::class.java))
+            overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
+            finish()
+        }
         binding.btnHeaderPlaylist.setOnClickListener {
             startActivity(Intent(this, PlaylistActivity::class.java))
+            overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
         }
         binding.btnHeaderConvert.setOnClickListener { /* already here */ }
         binding.btnHeaderSettings.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
+            overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
         }
 
         binding.recycler.layoutManager = LinearLayoutManager(this)
