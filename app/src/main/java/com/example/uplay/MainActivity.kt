@@ -111,6 +111,14 @@ class MainActivity : AppCompatActivity() {
         binding.swipeRefresh.setOnRefreshListener {
             if (currentQuery.isNotBlank()) doSearch() else binding.swipeRefresh.isRefreshing = false
         }
+        binding.btnHeaderHome.setOnClickListener {
+            binding.etQuery.setText("")
+            currentQuery = ""
+            items.clear()
+            adapter.notifyDataSetChanged()
+            binding.emptyState.text = "Cari video YouTube lalu download MP3/video.\nTanpa API key, tanpa layanan berbayar."
+            binding.emptyState.visibility = View.VISIBLE
+        }
         binding.btnDownloads.setOnClickListener { showDownloadHistory() } // opens Daftar Convert
         binding.btnPlaylist.setOnClickListener {
             startActivity(Intent(this, PlaylistActivity::class.java))
