@@ -74,6 +74,13 @@ class DownloadHistoryActivity : AppCompatActivity() {
 
         binding.btnClearCompleted.setOnClickListener { clearCompleted() }
 
+        lifecycleScope.launch {
+            PlaybackStateHolder.state.collect { st -> binding.playerPanel.bind(st) }
+        }
+        lifecycleScope.launch {
+            PlaybackStateHolder.progress.collect { p -> binding.playerPanel.bindProgress(p) }
+        }
+
         binding.contentContainer.startAnimation(
             AnimationUtils.loadAnimation(this, R.anim.slide_in_bottom)
         )

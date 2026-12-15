@@ -15,6 +15,8 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import android.view.animation.AnimationUtils
 import androidx.appcompat.widget.Toolbar
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.core.content.ContextCompat
 import com.example.uplay.databinding.ActivitySettingsBinding
 import java.io.File
@@ -96,6 +98,17 @@ class SettingsActivity : AppCompatActivity() {
             prefs.edit().putBoolean(NetworkPolicy.KEY_ALLOW_MOBILE_DATA, checked).apply()
         }
         setupClickListeners()
+
+        lifecycleScope.launch {
+            PlaybackStateHolder.state.collect { st -> binding.playerPanel.bind(st) }
+        }
+        lifecycleScope.launch {
+            PlaybackStateHolder.progress.collect { p -> binding.playerPanel.bindProgress(p) }
+        }
+
+        findViewById<View>(R.id.contentContainer).startAnimation(
+            AnimationUtils.loadAnimation(this, R.anim.slide_in_bottom)
+        )
     }
 
     private fun loadCurrentPath() {
@@ -208,8 +221,5 @@ class SettingsActivity : AppCompatActivity() {
             null
         }
 
-        findViewById<View>(R.id.contentContainer).startAnimation(
-            AnimationUtils.loadAnimation(this, R.anim.slide_in_bottom)
-        )
     }
 }
