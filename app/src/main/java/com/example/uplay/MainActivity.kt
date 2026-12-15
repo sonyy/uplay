@@ -13,6 +13,7 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.animation.AnimationUtils
 import android.view.inputmethod.InputMethodManager
 import android.widget.ArrayAdapter
 import android.widget.Toast
@@ -113,17 +114,21 @@ class MainActivity : AppCompatActivity() {
         binding.btnDownloads.setOnClickListener { showDownloadHistory() } // opens Daftar Convert
         binding.btnPlaylist.setOnClickListener {
             startActivity(Intent(this, PlaylistActivity::class.java))
-            overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
+            overridePendingTransition(0, 0)
         }
         binding.btnSettingsQuick.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
-            overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
+            overridePendingTransition(0, 0)
         }
         setupSuggestions()
 
         binding.emptyState.text = "Cari video YouTube lalu download MP3/video.\nTanpa API key, tanpa layanan berbayar."
         resumeIncompleteDownloads()
         binding.root.post { showLastCrashIfAny() }
+
+        findViewById<View>(R.id.contentContainer).startAnimation(
+            AnimationUtils.loadAnimation(this, R.anim.slide_in_bottom)
+        )
     }
 
     private fun showLastCrashIfAny() {
@@ -466,7 +471,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showDownloadHistory() {
         startActivity(Intent(this, DownloadHistoryActivity::class.java))
-        overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
+        overridePendingTransition(0, 0)
     }
 
 

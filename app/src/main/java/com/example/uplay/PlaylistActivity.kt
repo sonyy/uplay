@@ -29,6 +29,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import android.view.animation.AnimationUtils
 import com.example.uplay.databinding.ActivityPlaylistBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -80,7 +81,7 @@ class PlaylistActivity : AppCompatActivity() {
         supportActionBar?.setDisplayHomeAsUpEnabled(false)
         binding.btnHeaderHome.setOnClickListener {
             startActivity(Intent(this, MainActivity::class.java))
-            overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
+            overridePendingTransition(0, 0)
             finish()
         }
         binding.btnHeaderPlaylist.setOnClickListener {
@@ -90,11 +91,11 @@ class PlaylistActivity : AppCompatActivity() {
         }
         binding.btnHeaderConvert.setOnClickListener {
             startActivity(Intent(this, DownloadHistoryActivity::class.java))
-            overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
+            overridePendingTransition(0, 0)
         }
         binding.btnHeaderSettings.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
-            overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
+            overridePendingTransition(0, 0)
         }
 
         PlaylistStore.load(this)
@@ -176,6 +177,10 @@ class PlaylistActivity : AppCompatActivity() {
         binding.btnDeletePlaylist.setOnClickListener { confirmDeletePlaylist() }
 
         render()
+
+        binding.contentContainer.startAnimation(
+            AnimationUtils.loadAnimation(this, R.anim.slide_in_bottom)
+        )
     }
 
     private var pendingPlayback: PlaybackUiState? = null

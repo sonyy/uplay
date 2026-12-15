@@ -13,6 +13,7 @@ import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import android.view.animation.AnimationUtils
 import androidx.appcompat.widget.Toolbar
 import androidx.core.content.ContextCompat
 import com.example.uplay.databinding.ActivitySettingsBinding
@@ -65,16 +66,16 @@ class SettingsActivity : AppCompatActivity() {
         supportActionBar?.setDisplayHomeAsUpEnabled(false)
         binding.btnHeaderHome.setOnClickListener {
             startActivity(Intent(this, MainActivity::class.java))
-            overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
+            overridePendingTransition(0, 0)
             finish()
         }
         binding.btnHeaderPlaylist.setOnClickListener {
             startActivity(Intent(this, PlaylistActivity::class.java))
-            overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
+            overridePendingTransition(0, 0)
         }
         binding.btnHeaderConvert.setOnClickListener {
             startActivity(Intent(this, DownloadHistoryActivity::class.java))
-            overridePendingTransition(R.anim.slide_in_bottom, R.anim.slide_out_top)
+            overridePendingTransition(0, 0)
         }
         binding.btnHeaderSettings.setOnClickListener { /* already here */ }
 
@@ -206,5 +207,9 @@ class SettingsActivity : AppCompatActivity() {
         } catch (_: Exception) {
             null
         }
+
+        findViewById<View>(R.id.contentContainer).startAnimation(
+            AnimationUtils.loadAnimation(this, R.anim.slide_in_bottom)
+        )
     }
 }
