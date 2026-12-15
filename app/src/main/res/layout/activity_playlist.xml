@@ -251,11 +251,12 @@
         android:textSize="14sp"
         android:visibility="gone" />
 
+    </LinearLayout>
+
     <!-- Bottom audio player: title + draggable seek bar + transport controls. -->
     <com.example.uplay.PlayerPanelView
         android:id="@+id/playerPanel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
 
-    </LinearLayout>
 </LinearLayout>
