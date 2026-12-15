@@ -333,33 +333,43 @@ class PlaylistActivity : AppCompatActivity() {
             ?: NamedPlaylist(PlaylistStore.MAIN_ID, PlaylistStore.MAIN_DEFAULT_NAME, emptyList())
     }
 
+    private var lastSpinnerSignature: String? = null
+
     private fun render() {
         val playlists = PlaylistStore.playlists(this)
         if (playlists.none { it.id == selectedPlaylistId }) selectedPlaylistId = PlaylistStore.MAIN_ID
 
         val sorted = playlists.sortedBy { it.name.lowercase(java.util.Locale.getDefault()) }
         val names = sorted.map { it.name }
-        val spinnerAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, names)
-        spinnerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        suppressSpinner = true
-        binding.spinnerPlaylists.adapter = spinnerAdapter
         val selIndex = sorted.indexOfFirst { it.id == selectedPlaylistId }.coerceAtLeast(0)
-        binding.spinnerPlaylists.setSelection(selIndex, false)
-        binding.spinnerPlaylists.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                if (suppressSpinner) {
-                    suppressSpinner = false
-                    return
+        val signature = names.joinToString("|") + "#" + sorted.getOrNull(selIndex)?.id
+        if (signature != lastSpinnerSignature) {
+            lastSpinnerSignature = signature
+            val spinnerAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, names)
+            spinnerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            suppressSpinner = true
+            binding.spinnerPlaylists.adapter = spinnerAdapter
+            binding.spinnerPlaylists.setSelection(selIndex, false)
+            binding.spinnerPlaylists.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    if (suppressSpinner) {
+                        suppressSpinner = false
+                        return
+                    }
+                    val chosen = sorted.getOrNull(position) ?: return
+                    selectedPlaylistId = chosen.id
+                    PlaylistStore.setActivePlaylistId(this@PlaylistActivity, chosen.id)
+                    renderPlaylist()
                 }
-                val chosen = sorted.getOrNull(position) ?: return
-                selectedPlaylistId = chosen.id
-                PlaylistStore.setActivePlaylistId(this@PlaylistActivity, chosen.id)
-                renderPlaylist()
-            }
 
-            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            }
+            suppressSpinner = false
+        } else if (binding.spinnerPlaylists.selectedItemPosition != selIndex) {
+            suppressSpinner = true
+            binding.spinnerPlaylists.setSelection(selIndex, false)
+            suppressSpinner = false
         }
-        suppressSpinner = false
 
         binding.btnDeletePlaylist.visibility = View.VISIBLE
         binding.btnRenamePlaylist.contentDescription = if (selectedPlaylistId == PlaylistStore.MAIN_ID) "Rename / simpan sebagai playlist baru" else "Rename playlist"
