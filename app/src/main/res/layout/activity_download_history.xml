@@ -35,7 +35,7 @@
             android:src="@drawable/ic_home"
             android:scaleType="fitCenter"
             android:padding="8dp"
-            app:tint="#E3E3E3"
+            app:tint="#8A9099"
             android:contentDescription="Home" />
 
         <ImageButton
@@ -46,7 +46,7 @@
             android:src="@drawable/ic_playlist"
             android:scaleType="fitCenter"
             android:padding="8dp"
-            app:tint="#E3E3E3"
+            app:tint="#8A9099"
             android:contentDescription="Playlist" />
 
         <ImageButton
@@ -57,7 +57,7 @@
             android:src="@drawable/ic_convert"
             android:scaleType="fitCenter"
             android:padding="8dp"
-            app:tint="#E3E3E3"
+            app:tint="#FFFFFF"
             android:contentDescription="Convert" />
 
         <ImageButton
@@ -68,7 +68,7 @@
             android:src="@android:drawable/ic_menu_preferences"
             android:scaleType="fitCenter"
             android:padding="8dp"
-            app:tint="#E3E3E3"
+            app:tint="#8A9099"
             android:contentDescription="Pengaturan" />
     </LinearLayout>
 
