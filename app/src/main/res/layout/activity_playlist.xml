@@ -129,7 +129,7 @@
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:paddingStart="8dp"
-        android:paddingEnd="8dp"
+        android:paddingEnd="2dp"
         android:paddingTop="6dp">
 
         <Spinner
@@ -141,8 +141,8 @@
 
         <ImageButton
             android:id="@+id/btnNewPlaylist"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Playlist baru"
             android:src="@android:drawable/ic_input_add"
@@ -150,8 +150,8 @@
 
         <ImageButton
             android:id="@+id/btnImportPlaylist"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Import playlist dari folder"
             android:src="@android:drawable/ic_menu_upload"
@@ -159,8 +159,8 @@
 
         <ImageButton
             android:id="@+id/btnRenamePlaylist"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Rename playlist"
             android:src="@android:drawable/ic_menu_edit"
@@ -168,8 +168,8 @@
 
         <ImageButton
             android:id="@+id/btnDeletePlaylist"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Hapus playlist"
             android:src="@android:drawable/ic_menu_delete"
