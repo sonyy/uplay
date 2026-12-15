@@ -117,7 +117,7 @@
                 android:contentDescription="Hapus kata kunci"
                 android:scaleType="fitCenter"
                 android:padding="7dp"
-                app:tint="#A8B0C0"
+                app:tint="#E3E3E3"
                 android:visibility="gone" />
         </FrameLayout>
     </LinearLayout>
@@ -145,7 +145,7 @@
             android:layout_height="36dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Playlist baru"
-            android:src="@android:drawable/ic_input_add"
+            android:src="@drawable/ic_add"
             app:tint="#E3E3E3" />
 
         <ImageButton
@@ -154,7 +154,7 @@
             android:layout_height="36dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Import playlist dari folder"
-            android:src="@android:drawable/ic_menu_upload"
+            android:src="@drawable/ic_import"
             app:tint="#E3E3E3" />
 
         <ImageButton
@@ -163,7 +163,7 @@
             android:layout_height="36dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Rename playlist"
-            android:src="@android:drawable/ic_menu_edit"
+            android:src="@drawable/ic_edit"
             app:tint="#E3E3E3" />
 
         <ImageButton
@@ -172,8 +172,8 @@
             android:layout_height="36dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Hapus playlist"
-            android:src="@android:drawable/ic_menu_delete"
-            app:tint="#A8B0C0" />
+            android:src="@drawable/ic_delete"
+            app:tint="#E3E3E3" />
     </LinearLayout>
 
     <LinearLayout

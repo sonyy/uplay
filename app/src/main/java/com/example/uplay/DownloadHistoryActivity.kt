@@ -352,7 +352,7 @@ class HistoryAdapter(
                 // Pause, Cancel
                 holder.btnAction1.apply {
                     visibility = View.VISIBLE
-                    setImageResource(android.R.drawable.ic_media_pause)
+                    setImageResource(R.drawable.ic_pause2)
                     setColorFilter(ContextCompat.getColor(ctx, android.R.color.white))
                     setOnClickListener { onActionClick(task, HistoryAction.PAUSE) }
                     contentDescription = "Jeda"
@@ -369,7 +369,7 @@ class HistoryAdapter(
                 // Resume, Cancel
                 holder.btnAction1.apply {
                     visibility = View.VISIBLE
-                    setImageResource(android.R.drawable.ic_media_play)
+                    setImageResource(R.drawable.ic_play)
                     setColorFilter(ContextCompat.getColor(ctx, android.R.color.white))
                     setOnClickListener { onActionClick(task, HistoryAction.RESUME) }
                     contentDescription = "Lanjut"

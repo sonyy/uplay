@@ -86,7 +86,7 @@ class PlayerPanelView @JvmOverloads constructor(
         val paused = st.isPaused || st.error != null
         val showPause = !paused && (st.isPlaying || st.isLoading)
         playPauseButton.setImageResource(
-            if (showPause) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+            if (showPause) R.drawable.ic_pause2 else R.drawable.ic_play
         )
         playPauseButton.contentDescription = when {
             st.isPlaying -> "Jeda"
