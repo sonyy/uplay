@@ -95,4 +95,11 @@ class DriveSyncPlannerTest {
         }
         assertEquals("child-1", id)
     }
+
+    @Test fun bothExistNoStateIdenticalSkipsSync() {
+        val local = mapOf("a.mp3" to s("a.mp3", 10, 100))
+        val remote = mapOf("a.mp3" to s("a.mp3", 10, 100, "r1"))
+        val d = DriveSyncPlanner.plan(local, remote, emptyMap())
+        assertEquals(SyncAction.NONE, d.single().action)
+    }
 }

@@ -59,6 +59,9 @@ object DriveSyncPlanner {
         if (l != null && r == null && s == null) return SyncDecision(path, SyncAction.UPLOAD, "new-local")
         if (l == null && r != null && s == null) return SyncDecision(path, SyncAction.DOWNLOAD, "new-remote")
         if (l != null && r != null && s == null) {
+            if (l.size == r.size && l.mtime == r.mtime) {
+                return SyncDecision(path, SyncAction.NONE, "already-identical")
+            }
             return if (l.mtime >= r.mtime) SyncDecision(path, SyncAction.UPLOAD, "conflict-local-newer")
             else SyncDecision(path, SyncAction.DOWNLOAD, "conflict-remote-newer")
         }

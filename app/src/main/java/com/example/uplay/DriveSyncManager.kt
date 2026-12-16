@@ -70,16 +70,22 @@ class DriveSyncManager(private val context: Context) {
         .writeTimeout(60, TimeUnit.SECONDS)
         .dns(object : Dns {
             override fun lookup(hostname: String): List<InetAddress> {
+                googleDnsFallback[hostname]?.let { _ ->
+                    runCatching {
+                        val resolved = Dns.SYSTEM.lookup(hostname)
+                        if (resolved.isNotEmpty()) return resolved
+                    }
+                }
                 return try {
                     Dns.SYSTEM.lookup(hostname)
-                } catch (_: UnknownHostException) {
+                } catch (_: Exception) {
                     try {
                         InetAddress.getAllByName(hostname).toList()
-                    } catch (_: UnknownHostException) {
+                    } catch (_: Exception) {
                         googleDnsFallback[hostname]?.let { ips ->
-                            return ips.map { InetAddress.getByName(it) }.toList()
+                            return ips.map { java.net.InetAddress.getByAddress(hostname, java.net.InetAddress.getByName(it).address) }.toList()
                         }
-                        emptyList()
+                        throw UnknownHostException("No address found for $hostname")
                     }
                 }
             }
