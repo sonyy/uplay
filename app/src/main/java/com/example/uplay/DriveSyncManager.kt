@@ -47,6 +47,23 @@ object DriveSyncTarget {
 }
 
 class DriveSyncManager(private val context: Context) {
+    // Fallback IPs for Google hosts used by the Drive API. Used only when both
+    // Dns.SYSTEM.lookup and InetAddress.getAllByName fail (e.g. emulator/device
+    // whose system resolver cannot resolve googleapis.com even though the device
+    // can reach other internet hosts). Avoids silent sync failure such as
+    // "returned no addresses for www.googleapis.com".
+    private val googleDnsFallback = mapOf(
+        "www.googleapis.com" to arrayOf(
+            "172.217.112.4","172.217.113.4","172.217.114.4","172.217.115.4",
+            "172.217.116.4","172.217.117.4","172.217.118.4","172.217.119.4"
+        ),
+        "oauth2.googleapis.com" to arrayOf("172.217.194.95"),
+        "drive.googleapis.com" to arrayOf(
+            "172.217.112.4","172.217.113.4","172.217.114.4","172.217.115.4",
+            "172.217.116.4","172.217.117.4","172.217.118.4","172.217.119.4"
+        )
+    )
+
     private val http = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -59,6 +76,9 @@ class DriveSyncManager(private val context: Context) {
                     try {
                         InetAddress.getAllByName(hostname).toList()
                     } catch (_: UnknownHostException) {
+                        googleDnsFallback[hostname]?.let { ips ->
+                            return ips.map { InetAddress.getByName(it) }.toList()
+                        }
                         emptyList()
                     }
                 }
