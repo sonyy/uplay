@@ -23,10 +23,12 @@ data class SyncReport(
     val downloaded: Int = 0,
     val deletedLocal: Int = 0,
     val deletedRemote: Int = 0,
+    val scannedLocal: Int = 0,
+    val scannedRemote: Int = 0,
     val errors: List<String> = emptyList()
 ) {
     val total get() = uploaded + downloaded + deletedLocal + deletedRemote
-    fun summary(): String = "up:$uploaded down:$downloaded delLocal:$deletedLocal delRemote:$deletedRemote err:${errors.size}"
+    fun summary(): String = "up:$uploaded down:$downloaded delLocal:$deletedLocal delRemote:$deletedRemote (lokal:${scannedLocal} remote:${scannedRemote}) err:${errors.size}"
 }
 
 class DriveSyncManager(private val context: Context) {
@@ -39,7 +41,7 @@ class DriveSyncManager(private val context: Context) {
     private val TAG = "DriveSync"
 
     suspend fun syncAll(token: String): SyncReport = withContext(Dispatchers.IO) {
-        var up = 0; var down = 0; var delL = 0; var delR = 0
+        var up = 0; var down = 0; var delL = 0; var delR = 0; var scanL = 0; var scanR = 0
         val errs = mutableListOf<String>()
         val folders = DriveSyncPrefs.localFolders(context)
         if (folders.isEmpty()) return@withContext SyncReport(errors = listOf("Tidak ada folder lokal yang dipilih"))
@@ -49,13 +51,14 @@ class DriveSyncManager(private val context: Context) {
             try {
                 val pair = syncOneFolder(token, folder, rootId)
                 up += pair.uploaded; down += pair.downloaded; delL += pair.deletedLocal; delR += pair.deletedRemote
+                scanL += pair.scannedLocal; scanR += pair.scannedRemote
                 errs.addAll(pair.errors)
             } catch (e: Exception) {
                 Log.w(TAG, "sync folder ${folder.displayName} failed", e)
                 errs.add("${folder.displayName}: ${e.message}")
             }
         }
-        val report = SyncReport(up, down, delL, delR, errs)
+        val report = SyncReport(up, down, delL, delR, scanL, scanR, errs)
         DriveSyncPrefs.setLastSync(context, System.currentTimeMillis())
         DriveSyncPrefs.setLastError(context, if (errs.isEmpty()) null else errs.joinToString("; ").take(500))
         report
@@ -77,6 +80,9 @@ class DriveSyncManager(private val context: Context) {
 
         var up = 0; var down = 0; var delL = 0; var delR = 0
         val errs = mutableListOf<String>()
+        if (local.isEmpty() && remote.isEmpty()) {
+            errs.add("${folder.displayName}: 0 file terbaca (lokal=0, drive=0). Cek folder Drive yg dipilih & isi folder lokal.")
+        }
 
         for (d in decisions) {
             try {
@@ -122,7 +128,7 @@ class DriveSyncManager(private val context: Context) {
             }
         }
         DriveSyncPrefs.saveState(context, folder.treeUri, state)
-        return SyncReport(up, down, delL, delR, errs)
+        return SyncReport(up, down, delL, delR, local.size, remote.size, errs)
     }
 
     // ---- local (SAF) ----
