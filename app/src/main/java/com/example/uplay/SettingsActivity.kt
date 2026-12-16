@@ -248,12 +248,19 @@ class SettingsActivity : AppCompatActivity() {
     private fun syncNow() {
         val email = DriveSyncPrefs.accountEmail(this)
         if (email == null) { Toast.makeText(this, "Login Google dulu", Toast.LENGTH_SHORT).show(); return }
-        if (DriveSyncPrefs.localFolders(this).isEmpty()) { Toast.makeText(this, "Pilih minimal 1 folder lokal", Toast.LENGTH_SHORT).show(); return }
+        val folders = DriveSyncPrefs.localFolders(this)
+        if (folders.isEmpty()) { Toast.makeText(this, "Pilih minimal 1 folder lokal", Toast.LENGTH_SHORT).show(); return }
         binding.btnDriveSyncNow.isEnabled = false
         binding.tvDriveStatus.text = "Sync berjalan..."
         lifecycleScope.launch {
-            val report = try { DriveSyncWorker.runNow(this@SettingsActivity) }
-            catch (e: Exception) { SyncReport(errors = listOf((e::class.java.simpleName + ": " + (e.message ?: e.toString())))) }
+            val report = try {
+                DriveSyncWorker.runNow(this@SettingsActivity) { idx ->
+                    val name = if (idx in folders.indices) folders[idx].displayName else "${idx + 1}"
+                    binding.tvDriveStatus.text = "Sync folder (${idx + 1}/${folders.size}): $name..."
+                }
+            } catch (e: Exception) {
+                SyncReport(errors = listOf((e::class.java.simpleName + ": " + (e.message ?: e.toString()))))
+            }
             binding.btnDriveSyncNow.isEnabled = true
             refreshDriveUi()
             if (report.errors.isEmpty()) {

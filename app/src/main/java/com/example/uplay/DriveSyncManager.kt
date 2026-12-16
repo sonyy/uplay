@@ -52,23 +52,26 @@ class DriveSyncManager(private val context: Context) {
 
     private val TAG = "DriveSync"
 
-    suspend fun syncAll(token: String): SyncReport = withContext(Dispatchers.IO) {
+    suspend fun syncAll(token: String, progress: ((Int) -> Unit)? = null): SyncReport = withContext(Dispatchers.IO) {
         var up = 0; var down = 0; var delL = 0; var delR = 0; var scanL = 0; var scanR = 0
         val errs = mutableListOf<String>()
         val folders = DriveSyncPrefs.localFolders(context)
         if (folders.isEmpty()) return@withContext SyncReport(errors = listOf("Tidak ada folder lokal yang dipilih"))
         val rootId = DriveSyncPrefs.driveRootId(context)
 
+        var i = 0
         for (folder in folders) {
             try {
                 val pair = syncOneFolder(token, folder, rootId)
                 up += pair.uploaded; down += pair.downloaded; delL += pair.deletedLocal; delR += pair.deletedRemote
                 scanL += pair.scannedLocal; scanR += pair.scannedRemote
                 errs.addAll(pair.errors)
+                progress?.invoke(i)
             } catch (e: Exception) {
                 Log.w(TAG, "sync folder ${folder.displayName} failed", e)
                 errs.add("${folder.displayName}: ${e.message}")
             }
+            i++
         }
         val report = SyncReport(up, down, delL, delR, scanL, scanR, errs)
         DriveSyncPrefs.setLastSync(context, System.currentTimeMillis())
