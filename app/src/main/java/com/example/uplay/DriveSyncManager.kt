@@ -70,10 +70,13 @@ class DriveSyncManager(private val context: Context) {
             ?: return SyncReport(errors = listOf("URI folder tidak valid: ${folder.displayName}"))
 
         val local = listLocalFiles(treeUri, rootDocId)
-        val remoteFolderName = folder.displayName.ifBlank { "UplaySync" }
-        val remoteFolderId = ensureRemoteFolder(token, driveRootId, remoteFolderName)
+        val totalLocalFolders = DriveSyncPrefs.localFolders(context).size
+        // 1 local folder => sync directly into the selected Drive folder.
+        // multiple local folders => each gets a same-named subfolder under the selected Drive folder.
+        val remoteFolderId = if (totalLocalFolders <= 1) driveRootId
+        else ensureRemoteFolder(token, driveRootId, folder.displayName.ifBlank { "UplaySync" })
         val remote = listRemoteFiles(token, remoteFolderId)
-        Log.i(TAG, "sync folder=${folder.displayName} local=${local.size} remote=${remote.size} driveRoot=$driveRootId -> $remoteFolderId")
+        Log.i(TAG, "sync folder=${folder.displayName} local=${local.size} remote=${remote.size} driveRoot=$driveRootId -> $remoteFolderId direct=${totalLocalFolders <= 1}")
 
         val state = DriveSyncPrefs.loadState(context, folder.treeUri)
         val decisions = DriveSyncPlanner.plan(local, remote, state)
