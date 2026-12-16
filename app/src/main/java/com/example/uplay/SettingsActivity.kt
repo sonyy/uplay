@@ -177,6 +177,14 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun showDriveError(title: String, detail: String) {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(detail)
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
     private fun pickSyncFolder() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
@@ -275,10 +283,13 @@ class SettingsActivity : AppCompatActivity() {
                     DriveSyncPrefs.setAccountEmail(this, email)
                     Toast.makeText(this, "Login: $email", Toast.LENGTH_SHORT).show()
                 } else {
-                    Toast.makeText(this, "Login gagal: email kosong", Toast.LENGTH_SHORT).show()
+                    showDriveError("Login gagal", "Email kosong (akun tidak mengembalikan email).")
                 }
             } catch (e: Exception) {
-                Toast.makeText(this, "Login gagal: ${e.message}", Toast.LENGTH_LONG).show()
+                val detail = if (e is com.google.android.gms.common.api.ApiException)
+                    "Code ${e.statusCode}: ${e.status.statusMessage ?: e.status.toString()}\n${e.message ?: ""}"
+                else (e::class.java.simpleName + ": " + (e.message ?: e.toString()))
+                showDriveError("Login Google gagal", detail)
             }
             refreshDriveUi()
         }
