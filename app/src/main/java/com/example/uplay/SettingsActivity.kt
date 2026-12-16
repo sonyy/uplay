@@ -253,11 +253,14 @@ class SettingsActivity : AppCompatActivity() {
         binding.tvDriveStatus.text = "Sync berjalan..."
         lifecycleScope.launch {
             val report = try { DriveSyncWorker.runNow(this@SettingsActivity) }
-            catch (e: Exception) { SyncReport(errors = listOf(e.message ?: "error")) }
+            catch (e: Exception) { SyncReport(errors = listOf((e::class.java.simpleName + ": " + (e.message ?: e.toString())))) }
             binding.btnDriveSyncNow.isEnabled = true
             refreshDriveUi()
-            val msg = if (report.errors.isEmpty()) "Sync selesai: ${report.summary()}" else "Sync selesai (ada error): ${report.summary()}"
-            Toast.makeText(this@SettingsActivity, msg, Toast.LENGTH_LONG).show()
+            if (report.errors.isEmpty()) {
+                Toast.makeText(this@SettingsActivity, "Sync selesai: ${report.summary()}", Toast.LENGTH_LONG).show()
+            } else {
+                showDriveError("Sync gagal / ada error", report.summary() + "\n\n" + report.errors.joinToString("\n"))
+            }
         }
     }
 

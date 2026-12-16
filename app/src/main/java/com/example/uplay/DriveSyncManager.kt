@@ -70,6 +70,7 @@ class DriveSyncManager(private val context: Context) {
         val remoteFolderName = folder.displayName.ifBlank { "UplaySync" }
         val remoteFolderId = ensureRemoteFolder(token, driveRootId, remoteFolderName)
         val remote = listRemoteFiles(token, remoteFolderId)
+        Log.i(TAG, "sync folder=${folder.displayName} local=${local.size} remote=${remote.size} driveRoot=$driveRootId -> $remoteFolderId")
 
         val state = DriveSyncPrefs.loadState(context, folder.treeUri)
         val decisions = DriveSyncPlanner.plan(local, remote, state)
