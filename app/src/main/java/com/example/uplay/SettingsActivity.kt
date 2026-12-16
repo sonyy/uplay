@@ -19,6 +19,9 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import androidx.core.content.ContextCompat
 import com.example.uplay.databinding.ActivitySettingsBinding
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.Scope
 import java.io.File
 
 class SettingsActivity : AppCompatActivity() {
@@ -34,6 +37,8 @@ class SettingsActivity : AppCompatActivity() {
         private const val KEY_SAVE_PATH_STRING = "save_path_string"
         private const val KEY_SAVE_PATH_DISPLAY = "save_path_display"
         private const val REQUEST_PICK_FOLDER = 1001
+        private const val REQUEST_PICK_SYNC_FOLDER = 1002
+        private const val REQUEST_GOOGLE_SIGN_IN = 1003
 
         fun getSavePathUri(context: Context): Uri? {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -98,6 +103,7 @@ class SettingsActivity : AppCompatActivity() {
             prefs.edit().putBoolean(NetworkPolicy.KEY_ALLOW_MOBILE_DATA, checked).apply()
         }
         setupClickListeners()
+        setupDriveSyncUi()
 
         lifecycleScope.launch {
             PlaybackStateHolder.state.collect { st -> binding.playerPanel.bind(st) }
@@ -123,6 +129,91 @@ class SettingsActivity : AppCompatActivity() {
     private fun setupClickListeners() {
         binding.btnPickFolder.setOnClickListener { pickFolder() }
         binding.btnClearPath.setOnClickListener { clearCustomPath() }
+    }
+
+    // ---- Google Drive sync (#197) ----
+    private fun setupDriveSyncUi() {
+        refreshDriveUi()
+        binding.btnDriveLogin.setOnClickListener { startGoogleSignIn() }
+        binding.btnDriveLogout.setOnClickListener { signOutGoogle() }
+        binding.btnDrivePickLocal.setOnClickListener { pickSyncFolder() }
+        binding.btnDriveSyncNow.setOnClickListener { syncNow() }
+        binding.btnDriveRemoveFolder.setOnClickListener { pickRemoveSyncFolder() }
+    }
+
+    private fun refreshDriveUi() {
+        val email = DriveSyncPrefs.accountEmail(this)
+        binding.tvDriveAccount.text = if (email != null) "Akun: $email" else "Belum login"
+        binding.btnDriveLogin.visibility = if (email == null) View.VISIBLE else View.GONE
+        binding.btnDriveLogout.visibility = if (email != null) View.VISIBLE else View.GONE
+
+        val folders = DriveSyncPrefs.localFolders(this)
+        binding.tvDriveFolders.text = if (folders.isEmpty()) "Belum ada folder lokal dipilih"
+        else folders.joinToString("\n") { "• ${it.displayName}" }
+        val last = DriveSyncPrefs.lastSync(this)
+        val err = DriveSyncPrefs.lastError(this)
+        val lastText = if (last > 0L) {
+            val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
+            "Sync terakhir: ${fmt.format(java.util.Date(last))}" + if (err != null) "\nError: $err" else ""
+        } else "Belum pernah sync"
+        binding.tvDriveStatus.text = lastText
+    }
+
+    private fun startGoogleSignIn() {
+        val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestEmail()
+            .requestScopes(Scope("https://www.googleapis.com/auth/drive"))
+            .build()
+        val client = GoogleSignIn.getClient(this, gso)
+        startActivityForResult(client.signInIntent, REQUEST_GOOGLE_SIGN_IN)
+    }
+
+    private fun signOutGoogle() {
+        val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN).requestEmail().build()
+        GoogleSignIn.getClient(this, gso).signOut().addOnCompleteListener {
+            DriveSyncPrefs.setAccountEmail(this, null)
+            refreshDriveUi()
+            Toast.makeText(this, "Logout Google Drive", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun pickSyncFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, REQUEST_PICK_SYNC_FOLDER)
+    }
+
+    private fun pickRemoveSyncFolder() {
+        val folders = DriveSyncPrefs.localFolders(this)
+        if (folders.isEmpty()) { Toast.makeText(this, "Belum ada folder", Toast.LENGTH_SHORT).show(); return }
+        val names = folders.map { it.displayName }.toTypedArray()
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Hapus folder dari sync")
+            .setItems(names) { _, which ->
+                val f = folders[which]
+                DriveSyncPrefs.removeLocalFolder(this, f.treeUri)
+                refreshDriveUi()
+                Toast.makeText(this, "Dihapus: ${f.displayName}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun syncNow() {
+        val email = DriveSyncPrefs.accountEmail(this)
+        if (email == null) { Toast.makeText(this, "Login Google dulu", Toast.LENGTH_SHORT).show(); return }
+        if (DriveSyncPrefs.localFolders(this).isEmpty()) { Toast.makeText(this, "Pilih minimal 1 folder lokal", Toast.LENGTH_SHORT).show(); return }
+        binding.btnDriveSyncNow.isEnabled = false
+        binding.tvDriveStatus.text = "Sync berjalan..."
+        lifecycleScope.launch {
+            val report = try { DriveSyncWorker.runNow(this@SettingsActivity) }
+            catch (e: Exception) { SyncReport(errors = listOf(e.message ?: "error")) }
+            binding.btnDriveSyncNow.isEnabled = true
+            refreshDriveUi()
+            val msg = if (report.errors.isEmpty()) "Sync selesai: ${report.summary()}" else "Sync selesai (ada error): ${report.summary()}"
+            Toast.makeText(this@SettingsActivity, msg, Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun pickFolder() {
@@ -161,6 +252,35 @@ class SettingsActivity : AppCompatActivity() {
                 persistUriPermission(uri)
                 savePath(uri)
             }
+        } else if (requestCode == REQUEST_PICK_SYNC_FOLDER && resultCode == Activity.RESULT_OK) {
+            data?.data?.let { uri ->
+                persistUriPermission(uri)
+                val name = getFolderDisplayName(uri) ?: uri.lastPathSegment ?: "Folder"
+                val folder = SyncFolder(uri.toString(), name)
+                val existing = DriveSyncPrefs.localFolders(this)
+                if (existing.any { it.treeUri == folder.treeUri }) {
+                    Toast.makeText(this, "Folder sudah ada", Toast.LENGTH_SHORT).show()
+                } else {
+                    DriveSyncPrefs.addLocalFolder(this, folder)
+                    Toast.makeText(this, "Folder ditambahkan: $name", Toast.LENGTH_SHORT).show()
+                }
+                refreshDriveUi()
+            }
+        } else if (requestCode == REQUEST_GOOGLE_SIGN_IN) {
+            val task = GoogleSignIn.getSignedInAccountFromIntent(data)
+            try {
+                val account = task.result
+                val email = account?.email
+                if (email != null) {
+                    DriveSyncPrefs.setAccountEmail(this, email)
+                    Toast.makeText(this, "Login: $email", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "Login gagal: email kosong", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this, "Login gagal: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+            refreshDriveUi()
         }
     }
 
