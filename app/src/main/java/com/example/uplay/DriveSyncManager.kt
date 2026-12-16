@@ -31,6 +31,18 @@ data class SyncReport(
     fun summary(): String = "up:$uploaded down:$downloaded delLocal:$deletedLocal delRemote:$deletedRemote (lokal:${scannedLocal} remote:${scannedRemote}) err:${errors.size}"
 }
 
+object DriveSyncTarget {
+    fun remoteFolderId(
+        localFolderCount: Int,
+        driveRootId: String,
+        folderDisplayName: String,
+        ensureSubfolder: (String, String) -> String
+    ): String {
+        return if (localFolderCount <= 1) driveRootId
+        else ensureSubfolder(driveRootId, folderDisplayName.ifBlank { "UplaySync" })
+    }
+}
+
 class DriveSyncManager(private val context: Context) {
     private val http = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -71,10 +83,12 @@ class DriveSyncManager(private val context: Context) {
 
         val local = listLocalFiles(treeUri, rootDocId)
         val totalLocalFolders = DriveSyncPrefs.localFolders(context).size
-        // 1 local folder => sync directly into the selected Drive folder.
-        // multiple local folders => each gets a same-named subfolder under the selected Drive folder.
-        val remoteFolderId = if (totalLocalFolders <= 1) driveRootId
-        else ensureRemoteFolder(token, driveRootId, folder.displayName.ifBlank { "UplaySync" })
+        val remoteFolderId = DriveSyncTarget.remoteFolderId(
+            localFolderCount = totalLocalFolders,
+            driveRootId = driveRootId,
+            folderDisplayName = folder.displayName,
+            ensureSubfolder = { parent, name -> ensureRemoteFolder(token, parent, name) }
+        )
         val remote = listRemoteFiles(token, remoteFolderId)
         Log.i(TAG, "sync folder=${folder.displayName} local=${local.size} remote=${remote.size} driveRoot=$driveRootId -> $remoteFolderId direct=${totalLocalFolders <= 1}")
 

@@ -79,4 +79,20 @@ class DriveSyncPlannerTest {
         val d = DriveSyncPlanner.plan(emptyMap(), emptyMap(), state)
         assertEquals(SyncAction.NONE, d.single().action)
     }
+
+    @Test fun singleLocalFolderUsesSelectedDriveFolderDirectly() {
+        val id = DriveSyncTarget.remoteFolderId(1, "folder-abc", "Music") { _, _ ->
+            throw AssertionError("Subfolder tidak boleh dibuat saat hanya 1 folder lokal")
+        }
+        assertEquals("folder-abc", id)
+    }
+
+    @Test fun multipleLocalFoldersUseNamedSubfolderUnderSelectedDriveFolder() {
+        val id = DriveSyncTarget.remoteFolderId(2, "folder-abc", "Music") { parent, name ->
+            assertEquals("folder-abc", parent)
+            assertEquals("Music", name)
+            "child-1"
+        }
+        assertEquals("child-1", id)
+    }
 }
