@@ -254,10 +254,9 @@ class SettingsActivity : AppCompatActivity() {
         binding.tvDriveStatus.text = "Sync berjalan..."
         lifecycleScope.launch {
             val report = try {
-                DriveSyncWorker.runNow(this@SettingsActivity) { idx ->
-                    val name = if (idx in folders.indices) folders[idx].displayName else "${idx + 1}"
+                DriveSyncWorker.runNow(this@SettingsActivity) { msg ->
                     runOnUiThread {
-                        binding.tvDriveStatus.text = "Sync folder (${idx + 1}/${folders.size}): $name..."
+                        binding.tvDriveStatus.text = msg
                     }
                 }
             } catch (e: Exception) {
