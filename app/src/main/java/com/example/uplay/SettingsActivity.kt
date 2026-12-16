@@ -139,6 +139,12 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnDrivePickLocal.setOnClickListener { pickSyncFolder() }
         binding.btnDriveSyncNow.setOnClickListener { syncNow() }
         binding.btnDriveRemoveFolder.setOnClickListener { pickRemoveSyncFolder() }
+        binding.btnDrivePickFolder.setOnClickListener { pickDriveTargetFolder() }
+        binding.btnDriveUseRoot.setOnClickListener {
+            DriveSyncPrefs.setDriveRoot(this, "root", "My Drive (root)")
+            refreshDriveUi()
+            Toast.makeText(this, "Pakai My Drive (root)", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun refreshDriveUi() {
@@ -146,6 +152,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.tvDriveAccount.text = if (email != null) "Akun: $email" else "Belum login"
         binding.btnDriveLogin.visibility = if (email == null) View.VISIBLE else View.GONE
         binding.btnDriveLogout.visibility = if (email != null) View.VISIBLE else View.GONE
+        binding.tvDriveTargetFolder.text = "Folder Drive: ${DriveSyncPrefs.driveRootName(this)}"
 
         val folders = DriveSyncPrefs.localFolders(this)
         binding.tvDriveFolders.text = if (folders.isEmpty()) "Belum ada folder lokal dipilih"
@@ -206,6 +213,36 @@ class SettingsActivity : AppCompatActivity() {
             }
             .setNegativeButton("Batal", null)
             .show()
+    }
+
+    private fun pickDriveTargetFolder() {
+        val email = DriveSyncPrefs.accountEmail(this)
+        if (email == null) { Toast.makeText(this, "Login Google dulu", Toast.LENGTH_SHORT).show(); return }
+        binding.btnDrivePickFolder.isEnabled = false
+        lifecycleScope.launch {
+            try {
+                val token = DriveSyncWorker.getToken(this@SettingsActivity)
+                val folders = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    DriveSyncManager(this@SettingsActivity).listFolders(token, "root")
+                }
+                val names = mutableListOf("My Drive (root)")
+                val ids = mutableListOf("root")
+                for ((id, name) in folders) { ids.add(id); names.add(name) }
+                androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
+                    .setTitle("Pilih folder Drive")
+                    .setItems(names.toTypedArray()) { _, which ->
+                        DriveSyncPrefs.setDriveRoot(this@SettingsActivity, ids[which], names[which])
+                        refreshDriveUi()
+                        Toast.makeText(this@SettingsActivity, "Folder Drive: ${names[which]}", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Batal", null)
+                    .show()
+            } catch (e: Exception) {
+                showDriveError("Gagal ambil folder Drive", e.message ?: e.toString())
+            } finally {
+                binding.btnDrivePickFolder.isEnabled = true
+            }
+        }
     }
 
     private fun syncNow() {
