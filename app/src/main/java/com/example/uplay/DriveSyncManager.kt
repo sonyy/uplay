@@ -70,11 +70,14 @@ class DriveSyncManager(private val context: Context) {
         .writeTimeout(60, TimeUnit.SECONDS)
         .dns(object : Dns {
             override fun lookup(hostname: String): List<InetAddress> {
-                googleDnsFallback[hostname]?.let { _ ->
-                    runCatching {
+                googleDnsFallback[hostname]?.let { ips ->
+                    try {
                         val resolved = Dns.SYSTEM.lookup(hostname)
                         if (resolved.isNotEmpty()) return resolved
-                    }
+                    } catch (_: Exception) {}
+                    try {
+                        return ips.map { java.net.InetAddress.getByAddress(hostname, java.net.InetAddress.getByName(it).address) }.toList()
+                    } catch (_: Exception) {}
                 }
                 return try {
                     Dns.SYSTEM.lookup(hostname)
