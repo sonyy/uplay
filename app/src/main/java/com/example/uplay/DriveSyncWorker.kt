@@ -16,7 +16,7 @@ object DriveSyncWorker {
         GoogleAuthUtil.getToken(context, account, SCOPE)
     }
 
-    suspend fun runNow(context: Context, progress: ((Int) -> Unit)? = null): SyncReport = withContext(Dispatchers.IO) {
+    suspend fun runNow(context: Context, progress: ((String) -> Unit)? = null): SyncReport = withContext(Dispatchers.IO) {
         val token = try { getToken(context) } catch (e: Exception) {
             Log.w(TAG, "token fetch failed", e)
             return@withContext SyncReport(errors = listOf("Gagal ambil token: ${e.message}"))

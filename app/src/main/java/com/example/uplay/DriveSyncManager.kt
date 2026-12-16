@@ -68,18 +68,16 @@ class DriveSyncManager(private val context: Context) {
 
     private val TAG = "DriveSync"
 
-    suspend fun syncAll(token: String, progress: ((Int) -> Unit)? = null): SyncReport = withContext(Dispatchers.IO) {
+    suspend fun syncAll(token: String, progress: ((String) -> Unit)? = null): SyncReport = withContext(Dispatchers.IO) {
         var up = 0; var down = 0; var delL = 0; var delR = 0; var scanL = 0; var scanR = 0
         val errs = mutableListOf<String>()
         val folders = DriveSyncPrefs.localFolders(context)
         if (folders.isEmpty()) return@withContext SyncReport(errors = listOf("Tidak ada folder lokal yang dipilih"))
         val rootId = DriveSyncPrefs.driveRootId(context)
 
-        var i = 0
-        for (folder in folders) {
-            progress?.invoke(i)
+        for ((i, folder) in folders.withIndex()) {
             try {
-                val pair = syncOneFolder(token, folder, rootId)
+                val pair = syncOneFolder(token, folder, rootId, i, folders.size, progress)
                 up += pair.uploaded; down += pair.downloaded; delL += pair.deletedLocal; delR += pair.deletedRemote
                 scanL += pair.scannedLocal; scanR += pair.scannedRemote
                 errs.addAll(pair.errors)
@@ -87,7 +85,6 @@ class DriveSyncManager(private val context: Context) {
                 Log.w(TAG, "sync folder ${folder.displayName} failed", e)
                 errs.add("${folder.displayName}: ${e.message}")
             }
-            i++
         }
         val report = SyncReport(up, down, delL, delR, scanL, scanR, errs)
         DriveSyncPrefs.setLastSync(context, System.currentTimeMillis())
@@ -95,7 +92,14 @@ class DriveSyncManager(private val context: Context) {
         report
     }
 
-    private fun syncOneFolder(token: String, folder: SyncFolder, driveRootId: String): SyncReport {
+    private fun syncOneFolder(
+        token: String,
+        folder: SyncFolder,
+        driveRootId: String,
+        folderIdx: Int,
+        totalFolders: Int,
+        progress: ((String) -> Unit)?
+    ): SyncReport {
         val treeUri = Uri.parse(folder.treeUri)
         val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
             ?: return SyncReport(errors = listOf("URI folder tidak valid: ${folder.displayName}"))
@@ -115,6 +119,7 @@ class DriveSyncManager(private val context: Context) {
         val decisions = DriveSyncPlanner.plan(local, remote, state)
 
         var up = 0; var down = 0; var delL = 0; var delR = 0
+        var processed = 0
         val errs = mutableListOf<String>()
         if (local.isEmpty() && remote.isEmpty()) {
             errs.add("${folder.displayName}: 0 file terbaca (lokal=0, drive=0). Cek folder Drive yg dipilih & isi folder lokal.")
@@ -162,6 +167,8 @@ class DriveSyncManager(private val context: Context) {
                 Log.w(TAG, "action ${d.action} ${d.path} failed", e)
                 errs.add("${d.path}: ${e.message}")
             }
+            progress?.invoke("Folder ${folderIdx + 1}/$totalFolders: ${d.path} (${processed + 1}/${decisions.size})")
+            processed++
         }
         DriveSyncPrefs.saveState(context, folder.treeUri, state)
         return SyncReport(up, down, delL, delR, local.size, remote.size, errs)
