@@ -87,6 +87,9 @@ dependencies {
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
+    // Google sign-in / Drive OAuth token (no google-services.json; uses AuthorizationClient)
+    implementation("com.google.android.gms:play-services-auth:21.2.0")
+
     // Pure-Java MP3 encoder (LAME port) for "convert to MP3" without external service
     implementation(files("libs/jump3r.jar"))
 
