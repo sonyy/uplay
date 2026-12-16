@@ -187,7 +187,7 @@ class DriveSyncManager(private val context: Context) {
                 Log.w(TAG, "action ${d.action} ${d.path} failed", e)
                 errs.add("${d.path}: ${e.message}")
             }
-            progress?.invoke("Folder ${folderIdx + 1}/$totalFolders: ${d.path} (${processed + 1}/${decisions.size})")
+            progress?.invoke("${d.path} (${processed + 1}/${decisions.size})")
             processed++
         }
         DriveSyncPrefs.saveState(context, folder.treeUri, state)
