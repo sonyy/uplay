@@ -61,12 +61,12 @@ class DriveSyncManager(private val context: Context) {
 
         var i = 0
         for (folder in folders) {
+            progress?.invoke(i)
             try {
                 val pair = syncOneFolder(token, folder, rootId)
                 up += pair.uploaded; down += pair.downloaded; delL += pair.deletedLocal; delR += pair.deletedRemote
                 scanL += pair.scannedLocal; scanR += pair.scannedRemote
                 errs.addAll(pair.errors)
-                progress?.invoke(i)
             } catch (e: Exception) {
                 Log.w(TAG, "sync folder ${folder.displayName} failed", e)
                 errs.add("${folder.displayName}: ${e.message}")
