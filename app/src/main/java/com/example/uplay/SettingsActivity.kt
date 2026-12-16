@@ -138,7 +138,6 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnDriveLogout.setOnClickListener { signOutGoogle() }
         binding.btnDrivePickLocal.setOnClickListener { pickSyncFolder() }
         binding.btnDriveSyncNow.setOnClickListener { syncNow() }
-        binding.btnDriveRemoveFolder.setOnClickListener { pickRemoveSyncFolder() }
         binding.btnDrivePickFolder.setOnClickListener { pickDriveTargetFolder() }
         binding.btnDriveUseRoot.setOnClickListener {
             DriveSyncPrefs.setDriveRoot(this, "root", "My Drive (root)")
@@ -155,8 +154,8 @@ class SettingsActivity : AppCompatActivity() {
         binding.tvDriveTargetFolder.text = "Folder Drive: ${DriveSyncPrefs.driveRootName(this)}"
 
         val folders = DriveSyncPrefs.localFolders(this)
-        binding.tvDriveFolders.text = if (folders.isEmpty()) "Belum ada folder lokal dipilih"
-        else folders.joinToString("\n") { "• ${it.displayName}" }
+        binding.tvDriveFolders.text = if (folders.isEmpty()) "Folder lokal: Belum dipilih"
+        else folders.joinToString("\n") { "Folder lokal: ${it.displayName.removePrefix("primary:").removePrefix("primary").trim(':').ifBlank { "Folder" }}" }
         val last = DriveSyncPrefs.lastSync(this)
         val err = DriveSyncPrefs.lastError(this)
         val lastText = if (last > 0L) {
@@ -311,15 +310,10 @@ class SettingsActivity : AppCompatActivity() {
         } else if (requestCode == REQUEST_PICK_SYNC_FOLDER && resultCode == Activity.RESULT_OK) {
             data?.data?.let { uri ->
                 persistUriPermission(uri)
-                val name = getFolderDisplayName(uri) ?: uri.lastPathSegment ?: "Folder"
+                val name = (getFolderDisplayName(uri) ?: uri.lastPathSegment ?: "Folder").removePrefix("primary:").removePrefix("primary").trim(':').ifBlank { "Folder" }
                 val folder = SyncFolder(uri.toString(), name)
-                val existing = DriveSyncPrefs.localFolders(this)
-                if (existing.any { it.treeUri == folder.treeUri }) {
-                    Toast.makeText(this, "Folder sudah ada", Toast.LENGTH_SHORT).show()
-                } else {
-                    DriveSyncPrefs.addLocalFolder(this, folder)
-                    Toast.makeText(this, "Folder ditambahkan: $name", Toast.LENGTH_SHORT).show()
-                }
+                DriveSyncPrefs.setLocalFolders(this, listOf(folder))
+                Toast.makeText(this, "Folder sync diset: $name", Toast.LENGTH_SHORT).show()
                 refreshDriveUi()
             }
         } else if (requestCode == REQUEST_GOOGLE_SIGN_IN) {

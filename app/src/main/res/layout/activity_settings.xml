@@ -94,20 +94,13 @@
                 android:textStyle="bold"
                 android:layout_marginBottom="8dp" />
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Pilih folder untuk menyimpan hasil download video/MP3. Secara default file disimpan di Downloads/Uplay"
-                android:textColor="#8A93A3"
-                android:textSize="13sp"
-                android:layout_marginBottom="16dp" />
-
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:background="@drawable/bg_card"
-                android:padding="16dp">
+                android:padding="16dp"
+                android:layout_marginBottom="16dp">
 
                 <TextView
                     android:layout_width="match_parent"
@@ -154,7 +147,6 @@
                 android:textColor="#E3E3E3"
                 android:textSize="18sp"
                 android:textStyle="bold"
-                android:layout_marginTop="24dp"
                 android:layout_marginBottom="8dp" />
 
             <LinearLayout
@@ -163,7 +155,8 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:background="@drawable/bg_card"
-                android:padding="16dp">
+                android:padding="16dp"
+                android:layout_marginBottom="16dp">
 
                 <TextView
                     android:layout_width="0dp"
@@ -180,15 +173,6 @@
                     android:checked="false" />
             </LinearLayout>
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Jika mati, pencarian, streaming, dan download hanya berjalan lewat Wi-Fi (default). File lokal tetap bisa diputar kapan saja."
-                android:textColor="#8A93A3"
-                android:textSize="12sp"
-                android:layout_marginTop="8dp"
-                android:layout_marginBottom="16dp" />
-
             <Button
                 android:id="@+id/btnClearSearchHistory"
                 style="@style/Widget.Uplay.Button"
@@ -196,7 +180,7 @@
                 android:layout_height="wrap_content"
                 android:text="Hapus semua riwayat pencarian"
                 android:textSize="13sp"
-                android:layout_marginTop="20dp" />
+                android:layout_marginBottom="16dp" />
 
             <TextView
                 android:layout_width="match_parent"
@@ -205,7 +189,6 @@
                 android:textColor="#E3E3E3"
                 android:textSize="18sp"
                 android:textStyle="bold"
-                android:layout_marginTop="24dp"
                 android:layout_marginBottom="8dp" />
 
             <LinearLayout
@@ -213,7 +196,8 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:background="@drawable/bg_card"
-                android:padding="16dp">
+                android:padding="16dp"
+                android:layout_marginBottom="16dp">
 
                 <TextView
                     android:id="@+id/tvDriveAccount"
@@ -223,6 +207,31 @@
                     android:textColor="#E3E3E3"
                     android:textSize="14sp"
                     android:layout_marginBottom="8dp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:layout_marginBottom="8dp">
+
+                    <Button
+                        android:id="@+id/btnDriveLogin"
+                        style="@style/Widget.Uplay.Button"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Login Google" />
+
+                    <Button
+                        android:id="@+id/btnDriveLogout"
+                        style="@style/Widget.Uplay.Button"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginStart="8dp"
+                        android:text="Logout"
+                        android:visibility="gone" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/tvDriveTargetFolder"
@@ -257,77 +266,29 @@
                         android:text="Pakai Root" />
                 </LinearLayout>
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/btnDriveLogin"
-                        style="@style/Widget.Uplay.Button"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Login Google" />
-
-                    <Button
-                        android:id="@+id/btnDriveLogout"
-                        style="@style/Widget.Uplay.Button"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:layout_marginStart="8dp"
-                        android:text="Logout"
-                        android:visibility="gone" />
-                </LinearLayout>
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Folder lokal yang disinkronkan (bisa lebih dari 1):"
-                    android:textColor="#A8B0C0"
-                    android:textSize="12sp"
-                    android:layout_marginTop="12dp"
-                    android:layout_marginBottom="4dp" />
-
                 <TextView
                     android:id="@+id/tvDriveFolders"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Belum ada folder lokal dipilih"
-                    android:textColor="#E3E3E3"
+                    android:text="Folder lokal: Belum dipilih"
+                    android:textColor="#A8B0C0"
                     android:textSize="13sp"
                     android:layout_marginBottom="8dp" />
 
-                <LinearLayout
+                <Button
+                    android:id="@+id/btnDrivePickLocal"
+                    style="@style/Widget.Uplay.Button"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/btnDrivePickLocal"
-                        style="@style/Widget.Uplay.Button"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Tambah Folder" />
-
-                    <Button
-                        android:id="@+id/btnDriveRemoveFolder"
-                        style="@style/Widget.Uplay.Button"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:layout_marginStart="8dp"
-                        android:text="Hapus Folder" />
-                </LinearLayout>
+                    android:layout_marginBottom="8dp"
+                    android:text="Pilih Folder Lokal" />
 
                 <Button
                     android:id="@+id/btnDriveSyncNow"
                     style="@style/Widget.Uplay.Button"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="2dp"
                     android:text="Sync Sekarang" />
 
                 <TextView
@@ -339,33 +300,6 @@
                     android:textSize="12sp"
                     android:layout_marginTop="8dp" />
             </LinearLayout>
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Sync 2-arah: file baru/berubah/hapus di lokal atau Drive akan disamakan saat Sync. Bisa offline (sync saat online)."
-                android:textColor="#8A93A3"
-                android:textSize="12sp"
-                android:layout_marginTop="8dp"
-                android:layout_marginBottom="16dp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Catatan:"
-                android:textColor="#A8B0C0"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                android:layout_marginTop="24dp"
-                android:layout_marginBottom="8dp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="• Folder yang dipilih harus memiliki izin tulis\n• Izin akan diminta saat pertama kali memilih folder\n• Perubahan berlaku untuk download berikutnya"
-                android:textColor="#8A93A3"
-                android:textSize="12sp"
-                android:lineSpacingExtra="4dp" />
         </LinearLayout>
     </ScrollView>
 
