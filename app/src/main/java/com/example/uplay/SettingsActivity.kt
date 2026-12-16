@@ -256,7 +256,9 @@ class SettingsActivity : AppCompatActivity() {
             val report = try {
                 DriveSyncWorker.runNow(this@SettingsActivity) { idx ->
                     val name = if (idx in folders.indices) folders[idx].displayName else "${idx + 1}"
-                    binding.tvDriveStatus.text = "Sync folder (${idx + 1}/${folders.size}): $name..."
+                    runOnUiThread {
+                        binding.tvDriveStatus.text = "Sync folder (${idx + 1}/${folders.size}): $name..."
+                    }
                 }
             } catch (e: Exception) {
                 SyncReport(errors = listOf((e::class.java.simpleName + ": " + (e.message ?: e.toString()))))
