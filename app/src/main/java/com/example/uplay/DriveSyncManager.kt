@@ -239,6 +239,32 @@ class DriveSyncManager(private val context: Context) {
         }
     }
 
+    fun listFolders(token: String, parentId: String): List<Pair<String, String>> {
+        val out = mutableListOf<Pair<String, String>>()
+        var pageToken: String? = null
+        do {
+            val q = "'${esc(parentId)}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false"
+            var url = "https://www.googleapis.com/drive/v3/files?q=${enc(q)}&fields=nextPageToken,files(id,name)&pageSize=200&orderBy=name&supportsAllDrives=true&includeItemsFromAllDrives=true"
+            if (pageToken != null) url += "&pageToken=${enc(pageToken)}"
+            http.newCall(authReq(token, url).get().build()).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) throw IllegalStateException("Gagal ambil folder Drive: ${resp.code} $body")
+                val obj = JSONObject(body)
+                val files = obj.optJSONArray("files")
+                if (files != null) {
+                    for (i in 0 until files.length()) {
+                        val f = files.getJSONObject(i)
+                        val name = f.optString("name").trim()
+                        val id = f.optString("id").trim()
+                        if (name.isNotEmpty() && id.isNotEmpty()) out.add(id to name)
+                    }
+                }
+                pageToken = obj.optString("nextPageToken").takeIf { it.isNotBlank() && it != "null" }
+            }
+        } while (pageToken != null)
+        return out.sortedBy { it.second.lowercase() }
+    }
+
     private fun listRemoteFiles(token: String, folderId: String): Map<String, FileSnap> {
         val out = LinkedHashMap<String, FileSnap>()
         fun walk(parentId: String, prefix: String) {

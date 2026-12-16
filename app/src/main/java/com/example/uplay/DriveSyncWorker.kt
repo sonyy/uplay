@@ -10,13 +10,14 @@ object DriveSyncWorker {
     private const val TAG = "DriveSyncWorker"
     const val SCOPE = "oauth2:https://www.googleapis.com/auth/drive"
 
-    suspend fun runNow(context: Context): SyncReport = withContext(Dispatchers.IO) {
+    suspend fun getToken(context: Context): String = withContext(Dispatchers.IO) {
         val account = DriveSyncPrefs.accountEmail(context)
-            ?: return@withContext SyncReport(errors = listOf("Belum login Google Drive"))
-        val token = try {
-            // blocking call; we are on IO
-            GoogleAuthUtil.getToken(context, account, SCOPE)
-        } catch (e: Exception) {
+            ?: throw IllegalStateException("Belum login Google Drive")
+        GoogleAuthUtil.getToken(context, account, SCOPE)
+    }
+
+    suspend fun runNow(context: Context): SyncReport = withContext(Dispatchers.IO) {
+        val token = try { getToken(context) } catch (e: Exception) {
             Log.w(TAG, "token fetch failed", e)
             return@withContext SyncReport(errors = listOf("Gagal ambil token: ${e.message}"))
         }

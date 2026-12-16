@@ -224,6 +224,39 @@
                     android:textSize="14sp"
                     android:layout_marginBottom="8dp" />
 
+                <TextView
+                    android:id="@+id/tvDriveTargetFolder"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Folder Drive: My Drive (root)"
+                    android:textColor="#A8B0C0"
+                    android:textSize="13sp"
+                    android:layout_marginBottom="8dp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:layout_marginBottom="8dp">
+
+                    <Button
+                        android:id="@+id/btnDrivePickFolder"
+                        style="@style/Widget.Uplay.Button"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Pilih Folder Drive" />
+
+                    <Button
+                        android:id="@+id/btnDriveUseRoot"
+                        style="@style/Widget.Uplay.Button"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginStart="8dp"
+                        android:text="Pakai Root" />
+                </LinearLayout>
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
