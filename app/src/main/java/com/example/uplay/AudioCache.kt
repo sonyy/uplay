@@ -24,6 +24,9 @@ object AudioCache {
     }
 
     private val calls = ConcurrentHashMap<String, Call>()
+    private val downloadLocks = ConcurrentHashMap<String, Any>()
+
+    private fun lockFor(videoUrl: String): Any = downloadLocks.getOrPut(videoUrl) { Any() }
 
     fun dir(context: Context): File {
         val d = File(context.filesDir, DIR)
@@ -81,62 +84,63 @@ object AudioCache {
     ): File? {
         val target = fileFor(context, videoUrl, formatSuffix)
         if (target.exists() && target.length() > 0 && target.canRead()) return target
-        // Unique temp per call so a cancelled stale writer and a fresh writer never share a file.
-        val tmp = File(target.parentFile, target.name + ".part." + System.nanoTime())
-        val req = Request.Builder()
-            .url(streamUrl)
-            .header("User-Agent", USER_AGENT)
-            .header("Referer", "https://www.youtube.com/")
-            .header("Origin", "https://www.youtube.com")
-            .header("Accept", "*/*")
-            .build()
-        val call = client.newCall(req)
-        calls[videoUrl] = call
-        var total = -1L
-        var written = 0L
-        return try {
-            call.execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    tmp.delete()
-                    return null
-                }
-                val body = resp.body
-                if (body == null) {
-                    tmp.delete()
-                    return null
-                }
-                total = body.contentLength()
-                body.byteStream().use { input ->
-                    tmp.outputStream().use { out ->
-                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                        var done = 0L
-                        var lastNotify = 0L
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
+        synchronized(lockFor(videoUrl)) {
+            if (target.exists() && target.length() > 0 && target.canRead()) return target
+            val tmp = File(target.parentFile, target.name + ".part." + System.nanoTime())
+            val req = Request.Builder()
+                .url(streamUrl)
+                .header("User-Agent", USER_AGENT)
+                .header("Referer", "https://www.youtube.com/")
+                .header("Origin", "https://www.youtube.com")
+                .header("Accept", "*/*")
+                .build()
+            val call = client.newCall(req)
+            calls[videoUrl] = call
+            var total = -1L
+            var written = 0L
+            return try {
+                call.execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        tmp.delete()
+                        return null
+                    }
+                    val body = resp.body ?: run {
+                        tmp.delete()
+                        return null
+                    }
+                    total = body.contentLength()
+                    body.byteStream().use { input ->
+                        tmp.outputStream().use { out ->
+                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                            var done = 0L
+                            var lastNotify = 0L
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
                                 out.write(buffer, 0, read)
                                 done += read
                                 written += read
-                            val now = System.nanoTime()
-                            if (onProgress != null && (now - lastNotify > PROGRESS_INTERVAL_NS || read < buffer.size)) {
-                                lastNotify = now
-                                onProgress(done, total)
+                                val now = System.nanoTime()
+                                if (onProgress != null && (now - lastNotify > PROGRESS_INTERVAL_NS || read < buffer.size)) {
+                                    lastNotify = now
+                                    onProgress(done, total)
+                                }
                             }
                         }
                     }
                 }
-            }
-            if (tmp.length() <= 0 || (total > 0 && written != total)) {
+                if (tmp.length() <= 0 || (total > 0 && written != total)) {
+                    tmp.delete()
+                    return null
+                }
+                if (target.exists()) target.delete()
+                if (tmp.renameTo(target)) target else { tmp.delete(); null }
+            } catch (_: Exception) {
                 tmp.delete()
-                return null
+                null
+            } finally {
+                calls.remove(videoUrl, call)
             }
-            if (target.exists()) target.delete()
-            if (tmp.renameTo(target)) target else { tmp.delete(); null }
-        } catch (e: Exception) {
-            tmp.delete()
-            null
-        } finally {
-            calls.remove(videoUrl, call)
         }
     }
 

@@ -244,6 +244,7 @@ class ExoPlaybackService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        tickerRunning = false
         scope.cancel()
         tickerHandler.removeCallbacks(tickerRunnable)
         abandonAudioFocus()

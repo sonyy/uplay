@@ -15,6 +15,7 @@ object HistoryStore {
 
     private val _downloadsFlow = MutableStateFlow<List<DownloadTask>>(emptyList())
     val downloadsFlow: StateFlow<List<DownloadTask>> = _downloadsFlow
+    private val lock = Any()
 
     fun getSearchHistory(context: Context): List<String> {
         val prefs = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
@@ -25,24 +26,30 @@ object HistoryStore {
     fun addSearch(context: Context, query: String) {
         val q = query.trim()
         if (q.isBlank()) return
-        val list = getSearchHistory(context).toMutableList()
-        list.removeAll { it.equals(q, ignoreCase = true) }
-        list.add(0, q)
-        val trimmed = list.take(MAX_SEARCH)
-        val arr = JSONArray()
-        trimmed.forEach { arr.put(it) }
-        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_SEARCH, arr.toString()).apply()
+        synchronized(lock) {
+            val list = getSearchHistory(context).toMutableList()
+            list.removeAll { it.equals(q, ignoreCase = true) }
+            list.add(0, q)
+            val trimmed = list.take(MAX_SEARCH)
+            val arr = JSONArray()
+            trimmed.forEach { arr.put(it) }
+            context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_SEARCH, arr.toString()).apply()
+        }
     }
 
     fun removeSearch(context: Context, query: String) {
-        val list = getSearchHistory(context).filterNot { it.equals(query.trim(), ignoreCase = true) }
-        val arr = JSONArray()
-        list.forEach { arr.put(it) }
-        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_SEARCH, arr.toString()).apply()
+        synchronized(lock) {
+            val list = getSearchHistory(context).filterNot { it.equals(query.trim(), ignoreCase = true) }
+            val arr = JSONArray()
+            list.forEach { arr.put(it) }
+            context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_SEARCH, arr.toString()).apply()
+        }
     }
 
     fun clearSearch(context: Context) {
-        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_SEARCH, "[]").apply()
+        synchronized(lock) {
+            context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_SEARCH, "[]").apply()
+        }
     }
 
     fun getDownloads(context: Context): List<DownloadTask> {
@@ -65,19 +72,25 @@ object HistoryStore {
     }
 
     fun upsertDownload(context: Context, task: DownloadTask) {
-        val list = getDownloads(context).toMutableList()
-        val idx = list.indexOfFirst { it.id == task.id }
-        if (idx >= 0) list[idx] = task else list.add(0, task)
-        saveDownloads(context, list.take(MAX_DOWNLOADS))
+        synchronized(lock) {
+            val list = getDownloads(context).toMutableList()
+            val idx = list.indexOfFirst { it.id == task.id }
+            if (idx >= 0) list[idx] = task else list.add(0, task)
+            saveDownloads(context, list.take(MAX_DOWNLOADS))
+        }
     }
 
     fun removeDownload(context: Context, id: String) {
-        val list = getDownloads(context).filterNot { it.id == id }
-        saveDownloads(context, list)
+        synchronized(lock) {
+            val list = getDownloads(context).filterNot { it.id == id }
+            saveDownloads(context, list)
+        }
     }
 
     fun clearDownloads(context: Context) {
-        saveDownloads(context, emptyList())
+        synchronized(lock) {
+            saveDownloads(context, emptyList())
+        }
     }
 
     private fun saveDownloads(context: Context, list: List<DownloadTask>) {

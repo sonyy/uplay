@@ -742,6 +742,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private val bufferingWatchdog = object : Runnable {
         override fun run() {
+            if (isFinishing || isDestroyed) return
             val exo = player ?: return
             if (exo.playbackState == androidx.media3.common.Player.STATE_IDLE) return
             if (exo.playbackState == androidx.media3.common.Player.STATE_ENDED) return
