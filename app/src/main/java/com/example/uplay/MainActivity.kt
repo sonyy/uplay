@@ -432,69 +432,43 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadHomeSuggestions() {
         if (loading) return
-        if (!NetworkPolicy.canUseNetwork(this)) {
-        }
+        if (!NetworkPolicy.canUseNetwork(this)) return
         loading = true
         showLoading(true)
         lifecycleScope.launch {
             try {
                 val suggestionItems = withContext(Dispatchers.IO) {
-                    val list = mutableListOf<VideoItem>()
-                    val queueEntries = PlaylistStore.queueEntries(this@MainActivity)
-                    for (entry in queueEntries) {
-                        if (list.any { it.url == entry.videoUrl }) continue
-                        list.add(
-                            VideoItem(
-                                name = entry.title,
-                                url = entry.videoUrl,
-                                thumbnailUrl = null,
-                                uploaderName = entry.uploader,
-                                uploaderUrl = "",
-                                uploaderAvatarUrl = null,
-                                durationSeconds = 0,
-                                viewCount = -1,
-                                textualUploadDate = null
-                            )
-                        )
-                    }
-
-                    val downloads = HistoryStore.getDownloads(this@MainActivity)
-                    for (task in downloads) {
-                        if (list.any { it.url == task.videoPageUrl }) continue
-                        list.add(
-                            VideoItem(
-                                name = task.title,
-                                url = task.videoPageUrl,
-                                thumbnailUrl = null,
-                                uploaderName = task.uploader,
-                                uploaderUrl = "",
-                                uploaderAvatarUrl = null,
-                                durationSeconds = 0,
-                                viewCount = -1,
-                                textualUploadDate = null
-                            )
-                        )
-                    }
-
-                    if (list.isNotEmpty()) {
-                        return@withContext list
-                    }
-
                     val searchHistory = HistoryStore.getSearchHistory(this@MainActivity)
-                    val latestQuery = searchHistory.firstOrNull()
-                    if (!latestQuery.isNullOrBlank() && NetworkPolicy.canUseNetwork(this@MainActivity)) {
-                        val result = runCatching { Extractor.search(latestQuery, null) }.getOrNull()
-                        if (result != null && result.items.isNotEmpty()) {
-                            return@withContext result.items
+                    var query = searchHistory.firstOrNull()
+
+                    if (query.isNullOrBlank()) {
+                        val queueEntries = PlaylistStore.queueEntries(this@MainActivity)
+                        val recentEntry = queueEntries.lastOrNull()
+                        if (recentEntry != null && recentEntry.title.isNotBlank()) {
+                            query = recentEntry.title.take(30)
+                        } else {
+                            val downloads = HistoryStore.getDownloads(this@MainActivity)
+                            val recentDownload = downloads.firstOrNull()
+                            if (recentDownload != null && recentDownload.title.isNotBlank()) {
+                                query = recentDownload.title.take(30)
+                            }
                         }
                     }
 
-                    // Fallback default trending suggestions if history/queue/downloads are empty
-                    val result = runCatching { Extractor.search("Lofi hip hop", null) }.getOrNull()
-                    if (result != null && result.items.isNotEmpty()) {
-                        return@withContext result.items
+                    if (query.isNullOrBlank()) {
+                        query = "Trending music mix"
                     }
-                    emptyList<VideoItem>()
+
+                    val result = runCatching { Extractor.search(query, null) }.getOrNull()
+                    if (result != null && result.items.isNotEmpty()) {
+                        val existingUrls = (PlaylistStore.queueEntries(this@MainActivity).map { it.videoUrl } +
+                                HistoryStore.getDownloads(this@MainActivity).map { it.videoPageUrl }).toSet()
+
+                        val freshItems = result.items.filter { it.url !in existingUrls }
+                        if (freshItems.isNotEmpty()) freshItems else result.items
+                    } else {
+                        emptyList()
+                    }
                 }
 
                 items.clear()
@@ -502,7 +476,7 @@ class MainActivity : AppCompatActivity() {
                 adapter.notifyDataSetChanged()
                 binding.btnLoadMore.visibility = View.GONE
                 binding.emptyState.text = ""
-                binding.emptyState.visibility = if (items.isEmpty()) View.GONE else View.GONE
+                binding.emptyState.visibility = View.GONE
             } catch (e: Exception) {
                 e.printStackTrace()
                 binding.emptyState.text = ""
