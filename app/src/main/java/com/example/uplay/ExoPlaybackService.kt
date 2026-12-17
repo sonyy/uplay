@@ -113,6 +113,8 @@ class ExoPlaybackService : Service() {
     @Volatile
     private var retriedGeneration: Long = -1
 
+    private var isLocalPlayback = false
+
     // #3: uplay always yields audio to other apps/calls. Manual AudioManager focus
     // (not ExoPlayer handleAudioFocus) so loss = hard pause and we never auto-resume;
     // ExoPlayer's built-in path would duck/resume on its own. ponytail: one listener,
@@ -278,9 +280,12 @@ class ExoPlaybackService : Service() {
 
     private fun onExoPlayerStateChanged(state: Int) {
         if (state == Player.STATE_BUFFERING) {
-            publishState(isLoading = true, isPlaying = false)
-            syncSession(PlaybackState.STATE_BUFFERING)
+            if (!isLocalPlayback) {
+                publishState(isLoading = true, isPlaying = false)
+                syncSession(PlaybackState.STATE_BUFFERING)
+            }
         } else if (state == Player.STATE_READY) {
+            isLocalPlayback = false
             if (paused) {
                 publishState(isLoading = false, isPlaying = false, isPaused = true)
                 syncSession(PlaybackState.STATE_PAUSED)
@@ -290,6 +295,7 @@ class ExoPlaybackService : Service() {
                 syncSession(PlaybackState.STATE_PLAYING)
             }
         } else if (state == Player.STATE_ENDED) {
+            isLocalPlayback = false
             scheduleAdvance()
         }
     }
@@ -577,6 +583,7 @@ class ExoPlaybackService : Service() {
         // no cache download. Content URI wins when the SAF grant is still valid.
         val localUri = LocalFolderImporter.localUriOf(entry)
         if (localUri != null) {
+            isLocalPlayback = true
             startForegroundCompat(buildNotification(entry, loading = false, playing = false, pausedNow = false))
             publishState(isLoading = false, isPlaying = false, title = entry.title, videoUrl = entry.videoUrl)
             updateMetadata(entry, 0)
@@ -600,6 +607,7 @@ class ExoPlaybackService : Service() {
         }
         val localPointerFile = LocalFolderImporter.localPathOf(entry)
         if (localPointerFile != null) {
+            isLocalPlayback = true
             startForegroundCompat(buildNotification(entry, loading = false, playing = false, pausedNow = false))
             publishState(isLoading = false, isPlaying = false, title = entry.title, videoUrl = entry.videoUrl)
             updateMetadata(entry, 0)
@@ -631,6 +639,9 @@ class ExoPlaybackService : Service() {
             }
         }
         val local = AudioCache.existing(appCtx, entry)
+        if (local != null) {
+            isLocalPlayback = true
+        }
         startForegroundCompat(buildNotification(entry, loading = local == null, playing = false, pausedNow = false))
         publishState(isLoading = local == null, isPlaying = false, title = entry.title, videoUrl = entry.videoUrl)
         updateMetadata(entry, 0)
