@@ -139,11 +139,6 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnDrivePickLocal.setOnClickListener { pickSyncFolder() }
         binding.btnDriveSyncNow.setOnClickListener { syncNow() }
         binding.btnDrivePickFolder.setOnClickListener { pickDriveTargetFolder() }
-        binding.btnDriveUseRoot.setOnClickListener {
-            DriveSyncPrefs.setDriveRoot(this, "root", "My Drive (root)")
-            refreshDriveUi()
-            Toast.makeText(this, "Pakai My Drive (root)", Toast.LENGTH_SHORT).show()
-        }
     }
 
     private fun refreshDriveUi() {
@@ -244,14 +239,34 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private var syncJob: kotlinx.coroutines.Job? = null
+
     private fun syncNow() {
         val email = DriveSyncPrefs.accountEmail(this)
         if (email == null) { Toast.makeText(this, "Login Google dulu", Toast.LENGTH_SHORT).show(); return }
         val folders = DriveSyncPrefs.localFolders(this)
         if (folders.isEmpty()) { Toast.makeText(this, "Pilih minimal 1 folder lokal", Toast.LENGTH_SHORT).show(); return }
-        binding.btnDriveSyncNow.isEnabled = false
+        
+        if (syncJob?.isActive == true) {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Batalkan Sync?")
+                .setMessage("Apakah Anda ingin membatalkan proses sinkronisasi yang sedang berjalan?")
+                .setPositiveButton("Ya, Batalkan") { _, _ ->
+                    syncJob?.cancel()
+                    syncJob = null
+                    refreshDriveUi()
+                    binding.btnDriveSyncNow.text = "Sync Sekarang"
+                    binding.tvDriveStatus.text = "Sync dibatalkan"
+                    Toast.makeText(this, "Sync dibatalkan", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Tidak", null)
+                .show()
+            return
+        }
+
+        binding.btnDriveSyncNow.text = "Cancel sync"
         binding.tvDriveStatus.text = "Sync berjalan..."
-        lifecycleScope.launch {
+        syncJob = lifecycleScope.launch {
             val report = try {
                 DriveSyncWorker.runNow(this@SettingsActivity) { msg ->
                     runOnUiThread {
@@ -259,11 +274,17 @@ class SettingsActivity : AppCompatActivity() {
                     }
                 }
             } catch (e: Exception) {
-                SyncReport(errors = listOf((e::class.java.simpleName + ": " + (e.message ?: e.toString()))))
+                if (e is kotlinx.coroutines.CancellationException) {
+                    SyncReport(errors = listOf("Sync dibatalkan pengguna"))
+                } else {
+                    SyncReport(errors = listOf((e::class.java.simpleName + ": " + (e.message ?: e.toString()))))
+                }
             }
-            binding.btnDriveSyncNow.isEnabled = true
+            syncJob = null
             refreshDriveUi()
-            if (report.errors.isEmpty()) {
+            binding.btnDriveSyncNow.text = "Sync Sekarang"
+            if (report.errors.any { it.contains("dibatalkan") }) {
+            } else if (report.errors.isEmpty()) {
                 Toast.makeText(this@SettingsActivity, "Sync selesai: ${report.summary()}", Toast.LENGTH_LONG).show()
             } else {
                 showDriveError("Sync gagal / ada error", report.summary() + "\n\n" + report.errors.joinToString("\n"))

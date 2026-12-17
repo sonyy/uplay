@@ -20,6 +20,7 @@ import java.net.InetAddress
 import java.net.URLEncoder
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import kotlin.text.buildString
 
 data class SyncReport(
     val uploaded: Int = 0,
@@ -31,7 +32,15 @@ data class SyncReport(
     val errors: List<String> = emptyList()
 ) {
     val total get() = uploaded + downloaded + deletedLocal + deletedRemote
-    fun summary(): String = "up:$uploaded down:$downloaded delLocal:$deletedLocal delRemote:$deletedRemote (lokal:${scannedLocal} remote:${scannedRemote}) err:${errors.size}"
+    fun summary(): String {
+        val details = mutableListOf<String>()
+        if (uploaded > 0) details.add("upload: $uploaded file (lokal -> GDrive)")
+        if (downloaded > 0) details.add("download: $downloaded file (GDrive -> lokal)")
+        if (deletedLocal > 0) details.add("hapus lokal: $deletedLocal file")
+        if (deletedRemote > 0) details.add("hapus GDrive: $deletedRemote file")
+        val actionText = if (details.isEmpty()) "Semua file sudah sinkron (0 berubah)" else details.joinToString(", ")
+        return "$actionText (lokal: ${scannedLocal}, GDrive: ${scannedRemote})"
+    }
 }
 
 object DriveSyncTarget {
@@ -118,6 +127,9 @@ class DriveSyncManager(private val context: Context) {
         val report = SyncReport(up, down, delL, delR, scanL, scanR, errs)
         DriveSyncPrefs.setLastSync(context, System.currentTimeMillis())
         DriveSyncPrefs.setLastError(context, if (errs.isEmpty()) null else errs.joinToString("; ").take(500))
+        if (errs.isNotEmpty()) {
+            CrashReporter.send("Drive sync error\n${errs.joinToString("\n")}")
+        }
         report
     }
 
@@ -196,11 +208,22 @@ class DriveSyncManager(private val context: Context) {
                 Log.w(TAG, "action ${d.action} ${d.path} failed", e)
                 errs.add("${d.path}: ${e.message}")
             }
-            progress?.invoke("${d.path} (${processed + 1}/${decisions.size})")
             processed++
+            progress?.invoke(driveSyncSummary(up, down, delL, delR, local.size + remote.size))
         }
         DriveSyncPrefs.saveState(context, folder.treeUri, state)
         return SyncReport(up, down, delL, delR, local.size, remote.size, errs)
+    }
+
+    private fun driveSyncSummary(up: Int, down: Int, delL: Int, delR: Int, scanned: Int): String {
+        return buildString {
+            appendLine("lokal ke drive : $up")
+            appendLine("drive ke local : $down")
+            appendLine("lokal deleted: $delL")
+            appendLine("drive deleted : $delR")
+            appendLine("total synced: ${up + down + delL + delR}")
+            appendLine("total files scanned: $scanned")
+        }
     }
 
     // ---- local (SAF) ----
@@ -387,42 +410,38 @@ class DriveSyncManager(private val context: Context) {
         val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, localDoc.id!!)
         val mime = guessMime(local.path)
 
-        // read to temp file for reliable body
-        val tmp = File(context.cacheDir, "sync_up_${System.currentTimeMillis()}")
-        context.contentResolver.openInputStream(docUri)?.use { inp ->
-            FileOutputStream(tmp).use { out -> inp.copyTo(out) }
-        } ?: throw IllegalStateException("Tidak bisa buka file lokal: ${local.path}")
+        return if (existingId != null) {
+            val reqBody = context.contentResolver.openInputStream(docUri)?.use { inp ->
+                inp.readBytes().toRequestBody(mime.toMediaTypeOrNull())
+            } ?: throw IllegalStateException("Tidak bisa buka file lokal: ${local.path}")
 
-        try {
-            val body = tmp.readBytes().toRequestBody(mime.toMediaTypeOrNull())
-            return if (existingId != null) {
-                val req = authReq(token, "https://www.googleapis.com/upload/drive/v3/files/${enc(existingId)}?uploadType=media&supportsAllDrives=true")
-                    .patch(body).build()
-                http.newCall(req).execute().use { resp ->
-                    val b = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) throw IllegalStateException("Upload(update) gagal: ${resp.code} $b")
-                    JSONObject(b).optString("id").ifBlank { existingId }
-                }
-            } else {
-                // multipart simple: metadata + media (use multipart/related)
-                val boundary = "uplay_sync_${System.currentTimeMillis()}"
-                val meta = JSONObject().put("name", local.path.substringAfterLast('/'))
-                    .put("parents", org.json.JSONArray().put(remoteFolderId))
-                val metaPart = "--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n"
-                val mediaHeader = "--$boundary\r\nContent-Type: $mime\r\n\r\n"
-                val end = "\r\n--$boundary--"
-                val bytes = metaPart.toByteArray() + mediaHeader.toByteArray() + tmp.readBytes() + end.toByteArray()
-                val req = authReq(token, "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id")
-                    .post(bytes.toRequestBody("multipart/related; boundary=$boundary".toMediaTypeOrNull()))
-                    .build()
-                http.newCall(req).execute().use { resp ->
-                    val b = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) throw IllegalStateException("Upload gagal: ${resp.code} $b")
-                    JSONObject(b).getString("id")
-                }
+            val req = authReq(token, "https://www.googleapis.com/upload/drive/v3/files/${enc(existingId)}?uploadType=media&supportsAllDrives=true")
+                .patch(reqBody).build()
+            http.newCall(req).execute().use { resp ->
+                val b = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) throw IllegalStateException("Upload(update) gagal: ${resp.code} $b")
+                JSONObject(b).optString("id").ifBlank { existingId }
             }
-        } finally {
-            tmp.delete()
+        } else {
+            val fileBytes = context.contentResolver.openInputStream(docUri)?.use { inp ->
+                inp.readBytes()
+            } ?: throw IllegalStateException("Tidak bisa buka file lokal: ${local.path}")
+
+            val boundary = "uplay_sync_${System.currentTimeMillis()}"
+            val meta = JSONObject().put("name", local.path.substringAfterLast('/'))
+                .put("parents", org.json.JSONArray().put(remoteFolderId))
+            val metaPart = "--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n"
+            val mediaHeader = "--$boundary\r\nContent-Type: $mime\r\n\r\n"
+            val end = "\r\n--$boundary--"
+            val bytes = metaPart.toByteArray() + mediaHeader.toByteArray() + fileBytes + end.toByteArray()
+            val req = authReq(token, "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id")
+                .post(bytes.toRequestBody("multipart/related; boundary=$boundary".toMediaTypeOrNull()))
+                .build()
+            http.newCall(req).execute().use { resp ->
+                val b = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) throw IllegalStateException("Upload gagal: ${resp.code} $b")
+                JSONObject(b).getString("id")
+            }
         }
     }
 

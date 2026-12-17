@@ -182,22 +182,24 @@
                 android:textSize="13sp"
                 android:layout_marginBottom="16dp" />
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Google Drive Sync"
-                android:textColor="#E3E3E3"
-                android:textSize="18sp"
-                android:textStyle="bold"
-                android:layout_marginBottom="8dp" />
-
+            <!-- Google Drive Sync (hidden) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:background="@drawable/bg_card"
                 android:padding="16dp"
-                android:layout_marginBottom="16dp">
+                android:layout_marginBottom="16dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Google Drive Sync"
+                    android:textColor="#E3E3E3"
+                    android:textSize="18sp"
+                    android:textStyle="bold"
+                    android:layout_marginBottom="8dp" />
 
                 <TextView
                     android:id="@+id/tvDriveAccount"
@@ -242,29 +244,13 @@
                     android:textSize="13sp"
                     android:layout_marginBottom="8dp" />
 
-                <LinearLayout
+                <Button
+                    android:id="@+id/btnDrivePickFolder"
+                    style="@style/Widget.Uplay.Button"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:layout_marginBottom="8dp">
-
-                    <Button
-                        android:id="@+id/btnDrivePickFolder"
-                        style="@style/Widget.Uplay.Button"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Pilih Folder Drive" />
-
-                    <Button
-                        android:id="@+id/btnDriveUseRoot"
-                        style="@style/Widget.Uplay.Button"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:layout_marginStart="8dp"
-                        android:text="Pakai Root" />
-                </LinearLayout>
+                    android:layout_marginBottom="8dp"
+                    android:text="Pilih Folder Drive" />
 
                 <TextView
                     android:id="@+id/tvDriveFolders"
