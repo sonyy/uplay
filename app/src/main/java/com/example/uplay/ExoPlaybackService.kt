@@ -602,10 +602,13 @@ class ExoPlaybackService : Service() {
             return
         }
 
-        if (!entry.localPath.isNullOrBlank()) {
-            // A stored path can point at a file this install can no longer read (scoped storage
-            // denies direct access after an update/reinstall -> EACCES). Drop it and stream.
-            runCatching { PlaylistStore.updateLocalPath(appCtx, entry.videoUrl, "") }
+        val localPath = entry.localPath?.takeIf { it.isNotBlank() }
+        if (localPath != null) {
+            val localFile = java.io.File(localPath)
+            val readable = localFile.exists() && localFile.length() > 0L && localFile.canRead()
+            if (!readable) {
+                runCatching { PlaylistStore.updateLocalPath(appCtx, entry.videoUrl, "") }
+            }
         }
         val local = AudioCache.existing(appCtx, entry)
         startForegroundCompat(buildNotification(entry, loading = local == null, playing = false, pausedNow = false))
