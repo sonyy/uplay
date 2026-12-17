@@ -603,6 +603,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (currentQuery.isBlank() && items.isEmpty()) {
+            loadHomeSuggestions()
+        }
         // Many OEM "island" taps simply relaunch the app with the launcher intent, which
         // lands on this screen while the video is still alive below/behind the task.
         // Send the user back to the live video (singleTop + CLEAR_TOP reuses the instance,
