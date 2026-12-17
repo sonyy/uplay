@@ -112,7 +112,6 @@ class PlaylistActivity : AppCompatActivity() {
         }
 
         PlaylistStore.load(this)
-        AudioPrefetcher.prefetchAll(this)
 
         adapter = PlaylistAdapter(
             binding.recycler,
