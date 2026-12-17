@@ -77,21 +77,38 @@ object AvMuxer {
         outTrack: Int
     ) {
         extractor.selectTrack(track)
+        val format = extractor.getTrackFormat(track)
+        val maxInputSize = if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+            format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)
+        } else {
+            1024 * 1024
+        }
+        var buffer = ByteBuffer.allocate(maxInputSize.coerceAtLeast(1024 * 1024))
         val bufferInfo = MediaCodec.BufferInfo()
-        val buffer = ByteBuffer.allocate(1024 * 1024)
         while (true) {
-            val offset = extractor.readSampleData(buffer, 0)
-            if (offset < 0) break
+            buffer.clear()
+            var size = try {
+                extractor.readSampleData(buffer, 0)
+            } catch (_: IllegalArgumentException) {
+                -2
+            }
+            if (size == -2 || size > buffer.capacity()) {
+                val needed = if (size > 0) size else buffer.capacity() * 2
+                buffer = ByteBuffer.allocate((needed + 64 * 1024).coerceAtLeast(buffer.capacity() * 2))
+                buffer.clear()
+                size = extractor.readSampleData(buffer, 0)
+            }
+            if (size < 0) break
             bufferInfo.offset = 0
-            bufferInfo.size = offset
+            bufferInfo.size = size
             bufferInfo.presentationTimeUs = extractor.sampleTime
-            bufferInfo.flags = if (extractor.sampleFlags and 4 != 0) { // SAMPLE_FLAG_SYNC_FRAME
+            bufferInfo.flags = if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
                 MediaCodec.BUFFER_FLAG_SYNC_FRAME
             } else {
                 0
             }
             buffer.position(0)
-            buffer.limit(offset)
+            buffer.limit(size)
             muxer.writeSampleData(outTrack, buffer, bufferInfo)
             extractor.advance()
         }

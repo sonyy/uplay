@@ -71,17 +71,28 @@ class SegmentedDownloader(private val client: OkHttpClient) {
 
         when (val err = firstError.get()) {
             is UnsupportedRange -> {
-                segFiles.forEach { it.delete() }
+                segFiles.forEach { runCatching { it.delete() } }
                 return false
             }
-            is Paused -> throw err
-            is Cancelled -> throw err
-            is IOException -> throw err
+            is Paused -> {
+                throw err
+            }
+            is Cancelled -> {
+                segFiles.forEach { runCatching { it.delete() } }
+                throw err
+            }
+            is IOException -> {
+                segFiles.forEach { runCatching { it.delete() } }
+                throw err
+            }
             null -> Unit
-            else -> throw IOException(err.message ?: "download gagal", err)
+            else -> {
+                segFiles.forEach { runCatching { it.delete() } }
+                throw IOException(err.message ?: "download gagal", err)
+            }
         }
         if (unsupported.get()) {
-            segFiles.forEach { it.delete() }
+            segFiles.forEach { runCatching { it.delete() } }
             return false
         }
 
