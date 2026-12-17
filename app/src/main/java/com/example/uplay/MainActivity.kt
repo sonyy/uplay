@@ -108,15 +108,16 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnLoadMore.visibility = View.GONE
         binding.swipeRefresh.setOnRefreshListener {
-            if (currentQuery.isNotBlank()) doSearch() else binding.swipeRefresh.isRefreshing = false
+            if (currentQuery.isNotBlank()) doSearch() else {
+                loadHomeSuggestions()
+            }
         }
         binding.btnHeaderHome.setOnClickListener {
             binding.etQuery.setText("")
             currentQuery = ""
             items.clear()
             adapter.notifyDataSetChanged()
-            binding.emptyState.text = "Cari video YouTube lalu download MP3/video.\nTanpa API key, tanpa layanan berbayar."
-            binding.emptyState.visibility = View.VISIBLE
+            loadHomeSuggestions()
         }
         binding.btnDownloads.setOnClickListener { showDownloadHistory() } // opens Daftar Convert
         binding.btnPlaylist.setOnClickListener {
@@ -129,7 +130,7 @@ class MainActivity : AppCompatActivity() {
         }
         setupSuggestions()
 
-        binding.emptyState.text = "Cari video YouTube lalu download MP3/video.\nTanpa API key, tanpa layanan berbayar."
+        loadHomeSuggestions()
         resumeIncompleteDownloads()
         binding.root.post { showLastCrashIfAny() }
 
@@ -429,6 +430,85 @@ class MainActivity : AppCompatActivity() {
         fetchSearch(reset = false)
     }
 
+    private fun loadHomeSuggestions() {
+        if (loading) return
+        if (!NetworkPolicy.canUseNetwork(this)) {
+        }
+        loading = true
+        showLoading(true)
+        lifecycleScope.launch {
+            try {
+                val suggestionItems = withContext(Dispatchers.IO) {
+                    val list = mutableListOf<VideoItem>()
+                    val queueEntries = PlaylistStore.queueEntries(this@MainActivity)
+                    for (entry in queueEntries) {
+                        if (list.any { it.url == entry.videoUrl }) continue
+                        list.add(
+                            VideoItem(
+                                name = entry.title,
+                                url = entry.videoUrl,
+                                thumbnailUrl = null,
+                                uploaderName = entry.uploader,
+                                uploaderUrl = "",
+                                uploaderAvatarUrl = null,
+                                durationSeconds = 0,
+                                viewCount = -1,
+                                textualUploadDate = null
+                            )
+                        )
+                    }
+
+                    val downloads = HistoryStore.getDownloads(this@MainActivity)
+                    for (task in downloads) {
+                        if (list.any { it.url == task.videoPageUrl }) continue
+                        list.add(
+                            VideoItem(
+                                name = task.title,
+                                url = task.videoPageUrl,
+                                thumbnailUrl = null,
+                                uploaderName = task.uploader,
+                                uploaderUrl = "",
+                                uploaderAvatarUrl = null,
+                                durationSeconds = 0,
+                                viewCount = -1,
+                                textualUploadDate = null
+                            )
+                        )
+                    }
+
+                    if (list.isNotEmpty()) {
+                        return@withContext list
+                    }
+
+                    val searchHistory = HistoryStore.getSearchHistory(this@MainActivity)
+                    val latestQuery = searchHistory.firstOrNull()
+                    if (!latestQuery.isNullOrBlank() && NetworkPolicy.canUseNetwork(this@MainActivity)) {
+                        val result = runCatching { Extractor.search(latestQuery, null) }.getOrNull()
+                        if (result != null && result.items.isNotEmpty()) {
+                            return@withContext result.items
+                        }
+                    }
+
+                    emptyList<VideoItem>()
+                }
+
+                items.clear()
+                items.addAll(suggestionItems)
+                adapter.notifyDataSetChanged()
+                binding.btnLoadMore.visibility = View.GONE
+                binding.emptyState.text = if (items.isEmpty()) "Cari video YouTube lalu download MP3/video.\nTanpa API key, tanpa layanan berbayar." else ""
+                binding.emptyState.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+            } catch (e: Exception) {
+                e.printStackTrace()
+                binding.emptyState.text = "Cari video YouTube lalu download MP3/video.\nTanpa API key, tanpa layanan berbayar."
+                binding.emptyState.visibility = View.VISIBLE
+            } finally {
+                loading = false
+                showLoading(false)
+            }
+        }
+    }
+
     private fun setupSuggestions() {
         binding.etQuery.threshold = 1
         binding.etQuery.setOnItemClickListener { parent, _, position, _ ->
@@ -445,6 +525,10 @@ class MainActivity : AppCompatActivity() {
             suggestJob?.cancel()
             updateClearButtonVisibility()
             binding.etQuery.requestFocus()
+            currentQuery = ""
+            items.clear()
+            adapter.notifyDataSetChanged()
+            loadHomeSuggestions()
         }
         binding.btnClearQuery.setOnLongClickListener { true }
         updateClearButtonVisibility()

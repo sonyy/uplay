@@ -180,7 +180,7 @@
             android:padding="24dp"
             android:textColor="#9AA3B2"
             android:textSize="14sp"
-            android:text="Hasil pencarian akan muncul di sini" />
+            android:text="" />
     </FrameLayout>
 
     </LinearLayout>
