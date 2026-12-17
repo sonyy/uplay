@@ -136,6 +136,41 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.contentContainer).startAnimation(
             AnimationUtils.loadAnimation(this, R.anim.slide_in_bottom)
         )
+
+        handleViewIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleViewIntent(intent)
+    }
+
+    private fun handleViewIntent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        val uri = intent.data ?: return
+        runCatching {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val displayName = queryDisplayName(uri) ?: uri.lastPathSegment ?: "External File"
+        val entry = PlaylistEntry(
+            videoUrl = uri.toString(),
+            title = displayName,
+            uploader = "External File",
+            localUri = uri.toString()
+        )
+        AudioStreamPlayerFacade.playNow(this, entry)
+    }
+
+    private fun queryDisplayName(uri: android.net.Uri): String? {
+        return runCatching {
+            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (nameIndex != -1 && cursor.moveToFirst()) {
+                    cursor.getString(nameIndex)
+                } else null
+            }
+        }.getOrNull()
     }
 
     private fun showLastCrashIfAny() {
