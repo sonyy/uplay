@@ -8,8 +8,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
@@ -115,6 +117,16 @@ class ExoPlaybackService : Service() {
     // (not ExoPlayer handleAudioFocus) so loss = hard pause and we never auto-resume;
     // ExoPlayer's built-in path would duck/resume on its own. ponytail: one listener,
     // one request/paused flag — no focus stack needed for a single player.
+    private val becomingNoisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                if (exoPlayer?.isPlaying == true || exoPlayer?.playWhenReady == true) {
+                    pausePlaybackInternal()
+                }
+            }
+        }
+    }
+
     private var audioManager: AudioManager? = null
     @Volatile private var focusPausedByExternal = false
 
@@ -191,6 +203,13 @@ class ExoPlaybackService : Service() {
 
         audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
+        runCatching {
+            registerReceiver(
+                becomingNoisyReceiver,
+                IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+            )
+        }
+
         exoPlayer = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(
@@ -244,6 +263,7 @@ class ExoPlaybackService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(becomingNoisyReceiver) }
         tickerRunning = false
         scope.cancel()
         tickerHandler.removeCallbacks(tickerRunnable)

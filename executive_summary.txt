@@ -1,0 +1,21 @@
+UPLAY SESSION EXECUTIVE SUMMARY
+=============================
+
+1. Long YouTube Audio Download & Cache Persistence Fix:
+   - Investigated and resolved the issue where long YouTube audio downloads took long and disappeared or caused re-downloads.
+   - Added `AudioPrefetcher.latestEntry` to look up stream and cache info across all playlists.
+   - Enhanced `AudioCache` with `findCachedInDir` fallback supporting hash prefixes and format-suffix changes (e.g. m4a vs webm).
+   - Restored background auto-caching (`ensureCached`) after stream playback starts.
+   - Added unit test `AudioCacheLookupTest` covering cache fallback logic.
+
+2. MP3 Upload Inspection:
+   - Inspected `/home/ubuntu/au_uu_SzH34yR2.mp3` (1138 bytes).
+   - Confirmed it is valid audio (ID3v2.4, MPEG Layer III, 56 kbps, 44.1 kHz, Monaural, Lavf encoder tag), not a playlist file.
+
+3. Android "Open with" Audio File Support:
+   - Added `ACTION_VIEW` intent-filter to `MainActivity` in `AndroidManifest.xml` for `content` and `file` schemes across common audio MIME types (`audio/*`, `mp3`, `m4a`, `ogg`, `aac`, `wav`, `flac`, etc.).
+   - Updated `MainActivity` (`onCreate` and `onNewIntent`) to take persistable URI read permissions, resolve display names, construct a `PlaylistEntry`, and start playback immediately via `AudioStreamPlayerFacade.playNow`.
+
+4. Build & Distribution:
+   - Built debug APKs successfully, verified SHA256 checksums, updated `/home/ubuntu/Uplay-debug.apk` and repo root `Uplay-debug.apk`.
+   - Committed and pushed all changes atomically to `origin/main`.
