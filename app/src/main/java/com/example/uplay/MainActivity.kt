@@ -489,6 +489,11 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
+                    // Fallback default trending suggestions if history/queue/downloads are empty
+                    val result = runCatching { Extractor.search("Lofi hip hop", null) }.getOrNull()
+                    if (result != null && result.items.isNotEmpty()) {
+                        return@withContext result.items
+                    }
                     emptyList<VideoItem>()
                 }
 
@@ -496,12 +501,12 @@ class MainActivity : AppCompatActivity() {
                 items.addAll(suggestionItems)
                 adapter.notifyDataSetChanged()
                 binding.btnLoadMore.visibility = View.GONE
-                binding.emptyState.text = if (items.isEmpty()) "Cari video YouTube lalu download MP3/video.\nTanpa API key, tanpa layanan berbayar." else ""
-                binding.emptyState.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+                binding.emptyState.text = ""
+                binding.emptyState.visibility = if (items.isEmpty()) View.GONE else View.GONE
             } catch (e: Exception) {
                 e.printStackTrace()
-                binding.emptyState.text = "Cari video YouTube lalu download MP3/video.\nTanpa API key, tanpa layanan berbayar."
-                binding.emptyState.visibility = View.VISIBLE
+                binding.emptyState.text = ""
+                binding.emptyState.visibility = View.GONE
             } finally {
                 loading = false
                 showLoading(false)
