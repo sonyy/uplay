@@ -64,6 +64,12 @@ class PlaylistActivity : AppCompatActivity() {
         ) { result ->
             if (result.resultCode == Activity.RESULT_OK) {
                 val treeUri = result.data?.data ?: return@registerForActivityResult
+                runCatching {
+                    contentResolver.takePersistableUriPermission(
+                        treeUri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
                 startFolderImport(treeUri, createPlaylists = false)
             }
         }
@@ -72,6 +78,12 @@ class PlaylistActivity : AppCompatActivity() {
         ) { result ->
             if (result.resultCode == Activity.RESULT_OK) {
                 val treeUri = result.data?.data ?: return@registerForActivityResult
+                runCatching {
+                    contentResolver.takePersistableUriPermission(
+                        treeUri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
                 startFolderImport(treeUri, createPlaylists = true)
             }
         }
@@ -80,6 +92,14 @@ class PlaylistActivity : AppCompatActivity() {
         ) { result ->
             if (result.resultCode == Activity.RESULT_OK) {
                 val uris = collectPickedUris(result.data)
+                uris.forEach { uri ->
+                    runCatching {
+                        contentResolver.takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    }
+                }
                 if (uris.isNotEmpty()) {
                     showFilesDestinationChooser(uris)
                 } else {
