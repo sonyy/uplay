@@ -438,34 +438,34 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val suggestionItems = withContext(Dispatchers.IO) {
-                    val searchHistory = HistoryStore.getSearchHistory(this@MainActivity)
-                    var query = searchHistory.firstOrNull()
+                    val queueEntries = PlaylistStore.queueEntries(this@MainActivity)
+                    val recentEntryUrl = queueEntries.lastOrNull()?.videoUrl?.takeIf { it.startsWith("http") }
+                    val recentDownloadUrl = HistoryStore.getDownloads(this@MainActivity).firstOrNull()?.videoPageUrl?.takeIf { it.startsWith("http") }
+                    val recentUrl = recentEntryUrl ?: recentDownloadUrl
 
-                    if (query.isNullOrBlank()) {
-                        val queueEntries = PlaylistStore.queueEntries(this@MainActivity)
-                        val recentEntry = queueEntries.lastOrNull()
-                        if (recentEntry != null && recentEntry.title.isNotBlank()) {
-                            query = recentEntry.title.take(30)
-                        } else {
-                            val downloads = HistoryStore.getDownloads(this@MainActivity)
-                            val recentDownload = downloads.firstOrNull()
-                            if (recentDownload != null && recentDownload.title.isNotBlank()) {
-                                query = recentDownload.title.take(30)
-                            }
+                    var rawItems: List<VideoItem> = emptyList()
+
+                    // 1. Try YouTube official related / suggested videos from last played/downloaded video URL
+                    if (recentUrl != null) {
+                        rawItems = runCatching { Extractor.getRelatedVideos(recentUrl) }.getOrDefault(emptyList())
+                    }
+
+                    // 2. If no related videos, try search history
+                    if (rawItems.isEmpty()) {
+                        val searchHistory = HistoryStore.getSearchHistory(this@MainActivity)
+                        val query = searchHistory.firstOrNull() ?: "Trending music mix"
+                        val searchRes = runCatching { Extractor.search(query, null) }.getOrNull()
+                        if (searchRes != null) {
+                            rawItems = searchRes.items
                         }
                     }
 
-                    if (query.isNullOrBlank()) {
-                        query = "Trending music mix"
-                    }
-
-                    val result = runCatching { Extractor.search(query, null) }.getOrNull()
-                    if (result != null && result.items.isNotEmpty()) {
-                        val existingUrls = (PlaylistStore.queueEntries(this@MainActivity).map { it.videoUrl } +
+                    if (rawItems.isNotEmpty()) {
+                        val existingUrls = (queueEntries.map { it.videoUrl } +
                                 HistoryStore.getDownloads(this@MainActivity).map { it.videoPageUrl }).toSet()
 
-                        val freshItems = result.items.filter { it.url !in existingUrls }
-                        if (freshItems.isNotEmpty()) freshItems else result.items
+                        val freshItems = rawItems.filter { it.url !in existingUrls }
+                        if (freshItems.isNotEmpty()) freshItems else rawItems
                     } else {
                         emptyList()
                     }
