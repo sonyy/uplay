@@ -96,6 +96,15 @@ object Extractor {
         )
     }
 
+    fun getRelatedVideos(videoUrl: String): List<VideoItem> {
+        return try {
+            val info = StreamInfo.getInfo(service, videoUrl)
+            info.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toVideoItem() }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     fun getChannel(channelUrl: String): ChannelBundle {
         val info = ChannelInfo.getInfo(service, channelUrl)
 
