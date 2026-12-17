@@ -42,13 +42,24 @@ object AudioCache {
     fun fileFor(context: Context, videoUrl: String, formatSuffix: String?): File =
         File(dir(context), fileName(videoUrl, formatSuffix))
 
+    private fun isUsable(f: File): Boolean =
+        f.exists() && f.length() > 0 && f.canRead()
+
+    internal fun findCachedInDir(dir: File, videoUrl: String, formatSuffix: String?): File? {
+        val exact = File(dir, fileName(videoUrl, formatSuffix))
+        if (isUsable(exact)) return exact
+        val prefix = sha1(videoUrl) + "."
+        return dir.listFiles()
+            ?.filter { it.name.startsWith(prefix) && !it.name.contains(".part.") && isUsable(it) }
+            ?.maxByOrNull { it.lastModified() }
+    }
+
     fun existing(context: Context, entry: PlaylistEntry): File? {
         entry.localPath?.takeIf { it.isNotBlank() }?.let { p ->
             val f = File(p)
-            if (f.exists() && f.length() > 0 && f.canRead()) return f
+            if (isUsable(f)) return f
         }
-        val f = fileFor(context, entry.videoUrl, entry.formatSuffix)
-        return if (f.exists() && f.length() > 0 && f.canRead()) f else null
+        return findCachedInDir(dir(context), entry.videoUrl, entry.formatSuffix)
     }
 
     fun isCached(context: Context, entry: PlaylistEntry): Boolean = existing(context, entry) != null
@@ -58,7 +69,10 @@ object AudioCache {
     fun delete(context: Context, entry: PlaylistEntry) {
         val targets = LinkedHashSet<File>()
         entry.localPath?.takeIf { it.isNotBlank() }?.let { targets.add(File(it)) }
-        targets.add(fileFor(context, entry.videoUrl, entry.formatSuffix))
+        val prefix = sha1(entry.videoUrl) + "."
+        dir(context).listFiles()?.forEach { f ->
+            if (f.name.startsWith(prefix)) targets.add(f)
+        }
         for (f in targets) {
             runCatching { if (f.exists()) f.delete() }
             runCatching {
@@ -82,10 +96,11 @@ object AudioCache {
         formatSuffix: String?,
         onProgress: ((downloaded: Long, total: Long) -> Unit)? = null
     ): File? {
-        val target = fileFor(context, videoUrl, formatSuffix)
-        if (target.exists() && target.length() > 0 && target.canRead()) return target
+        val dir = dir(context)
+        val target = File(dir, fileName(videoUrl, formatSuffix))
+        findCachedInDir(dir, videoUrl, formatSuffix)?.let { return it }
         synchronized(lockFor(videoUrl)) {
-            if (target.exists() && target.length() > 0 && target.canRead()) return target
+            findCachedInDir(dir, videoUrl, formatSuffix)?.let { return it }
             val tmp = File(target.parentFile, target.name + ".part." + System.nanoTime())
             val req = Request.Builder()
                 .url(streamUrl)

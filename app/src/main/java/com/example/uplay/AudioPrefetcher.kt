@@ -90,13 +90,25 @@ object AudioPrefetcher {
     fun prioritize(context: Context, entry: PlaylistEntry) {
         if (entry.videoUrl.isBlank()) return
         val active = entry.videoUrl
+        val toCancel = LinkedHashSet<String>()
         synchronized(lock) {
-            val pending = jobs.entries
-                .filter { (url, job) -> url != active && !running.contains(url) && !job.isCompleted }
-            pending.forEach { (url, job) ->
-                job.cancel()
-                jobs.remove(url, job)
+            jobs.entries
+                .filter { (url, _) -> url != active }
+                .forEach { (url, job) ->
+                    if (!job.isCompleted) job.cancel()
+                    jobs.remove(url, job)
+                    running.remove(url)
+                    toCancel.add(url)
+                }
+            val prevForeground = foregroundUrl
+            if (prevForeground != null && prevForeground != active) {
+                toCancel.add(prevForeground)
+                foregroundUrl = null
             }
+        }
+        toCancel.forEach {
+            AudioCache.cancel(it)
+            setProgress(it, null)
         }
     }
 
@@ -205,10 +217,16 @@ object AudioPrefetcher {
         return null
     }
 
+    private fun latestEntry(app: Context, videoUrl: String): PlaylistEntry? =
+        PlaylistStore.entries(app).firstOrNull { it.videoUrl == videoUrl }
+            ?: PlaylistStore.playlists(app).asSequence()
+                .flatMap { it.entries.asSequence() }
+                .firstOrNull { it.videoUrl == videoUrl }
+
     // Resolve a playable stream URL for ExoPlayer progressive streaming.
     // Returns existing cached streamUrl if present and trusted, otherwise resolves fresh.
     fun resolveUrlForStreaming(app: Context, entry: PlaylistEntry, forceRefresh: Boolean = false): String? {
-        var e = PlaylistStore.entries(app).firstOrNull { it.videoUrl == entry.videoUrl } ?: entry
+        var e = latestEntry(app, entry.videoUrl) ?: entry
         if (!e.videoUrl.startsWith("http")) return null
         val cachedUrl = e.streamUrl
         if (!forceRefresh && !cachedUrl.isNullOrBlank()) {
@@ -238,7 +256,7 @@ object AudioPrefetcher {
     }
 
     private suspend fun downloadToCache(app: Context, original: PlaylistEntry): File? {
-        var entry = PlaylistStore.entries(app).firstOrNull { it.videoUrl == original.videoUrl } ?: original
+        var entry = latestEntry(app, original.videoUrl) ?: original
 
         // Re-resolve only if we don't have a streamUrl yet (first play) OR if we know the
         // cached track is explicitly NOT original (dub/descriptive/secondary).
@@ -256,7 +274,7 @@ object AudioPrefetcher {
                     !isValidHttpUrl(entry.streamUrl))
             ) {
                 PlaylistStore.updateStreamUrl(app, entry.videoUrl, chosenUrl, chosen?.locale, chosen?.trackType, chosen?.formatSuffix)
-                entry = PlaylistStore.entries(app).firstOrNull { it.videoUrl == entry.videoUrl } ?: entry
+                entry = latestEntry(app, entry.videoUrl) ?: entry
             }
         }
         val url = entry.streamUrl
@@ -271,7 +289,7 @@ object AudioPrefetcher {
                 val chosen = resolvePreferred(entry.videoUrl, app) ?: return@runCatching null
                 val fresh = chosen.url ?: return@runCatching null
                 PlaylistStore.updateStreamUrl(app, entry.videoUrl, fresh, chosen.locale, chosen.trackType, chosen.formatSuffix)
-                val refreshed = PlaylistStore.entries(app).firstOrNull { it.videoUrl == entry.videoUrl } ?: entry
+                val refreshed = latestEntry(app, entry.videoUrl) ?: entry
                 AudioCache.download(app, refreshed.videoUrl, fresh, refreshed.formatSuffix) { done, total ->
                     setProgress(refreshed.videoUrl, PrefetchProgress(done, total))
                 }
@@ -279,34 +297,38 @@ object AudioPrefetcher {
         }
         val cached: File? = file
         if (cached != null) {
-            val saved = runCatching {
-                val ext = (entry.formatSuffix ?: cached.extension).lowercase().ifBlank { "m4a" }
-                val mime = when (ext) {
-                    "mp3" -> "audio/mpeg"
-                    "webm" -> "audio/webm"
-                    "ogg" -> "audio/ogg"
-                    "opus" -> "audio/opus"
-                    else -> "audio/mp4"
+            val folderPl = if (folderLinkedDestinationForEntry(app, entry) == AudioDownloadDestination.PLAYLIST_FOLDER) {
+                PlaylistStore.playlists(app).firstOrNull { p ->
+                    audioDownloadDestination(p) == AudioDownloadDestination.PLAYLIST_FOLDER &&
+                        p.entries.any { it.videoUrl == entry.videoUrl }
                 }
-                val base = entry.title.ifBlank { entry.videoUrl }
-                    .replace(Regex("[\\/:*?\"<>|]"), "_").trim().take(80)
-                val folderPl = if (folderLinkedDestinationForEntry(app, entry) == AudioDownloadDestination.PLAYLIST_FOLDER) {
-                    PlaylistStore.playlists(app).firstOrNull { p ->
-                        audioDownloadDestination(p) == AudioDownloadDestination.PLAYLIST_FOLDER &&
-                            p.entries.any { it.videoUrl == entry.videoUrl }
+            } else null
+            val saved = if (folderPl != null) {
+                runCatching {
+                    val ext = cached.extension.lowercase().ifBlank { "m4a" }
+                    val mime = when (ext) {
+                        "mp3" -> "audio/mpeg"
+                        "webm" -> "audio/webm"
+                        "ogg" -> "audio/ogg"
+                        "opus" -> "audio/opus"
+                        else -> "audio/mp4"
                     }
-                } else null
-                val treePath = folderPl?.sourceUri?.takeIf { it.isNotBlank() }?.let { src ->
-                    runCatching {
-                        com.example.uplay.download.SaveFolder.writeToTree(
-                            app, android.net.Uri.parse(src), cached, "$base.$ext", mime, folderPl.sourceDocId
-                        )
-                    }.getOrNull()
-                }
-                if (!treePath.isNullOrBlank()) File(treePath)
-                else com.example.uplay.download.SaveFolder.write(app, cached, "$base.$ext", mime)
-            }.getOrNull()
-            PlaylistStore.updateLocalPath(app, entry.videoUrl, (saved ?: cached).absolutePath)
+                    val base = entry.title.ifBlank { entry.videoUrl }
+                        .replace(Regex("[\\/:*?\"<>|]"), "_").trim().take(80)
+                    val treePath = folderPl.sourceUri?.takeIf { it.isNotBlank() }?.let { src ->
+                        runCatching {
+                            com.example.uplay.download.SaveFolder.writeToTree(
+                                app, android.net.Uri.parse(src), cached, "$base.$ext", mime, folderPl.sourceDocId
+                            )
+                        }.getOrNull()
+                    }
+                    if (!treePath.isNullOrBlank()) File(treePath) else null
+                }.getOrNull()
+            } else {
+                null
+            }
+            val resolved = saved ?: cached
+            PlaylistStore.updateLocalPath(app, entry.videoUrl, resolved.absolutePath)
         }
         setProgress(entry.videoUrl, null)
         return cached
