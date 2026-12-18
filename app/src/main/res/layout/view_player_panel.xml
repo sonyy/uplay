@@ -81,6 +81,17 @@
         </LinearLayout>
 
         <ImageButton
+            android:id="@+id/btnPlayerShuffle"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_shuffle"
+            android:contentDescription="Shuffle"
+            android:scaleType="fitCenter"
+            android:padding="8dp"
+            app:tint="#8A9099" />
+
+        <ImageButton
             android:id="@+id/btnPlayerPrev"
             android:layout_width="36dp"
             android:layout_height="36dp"

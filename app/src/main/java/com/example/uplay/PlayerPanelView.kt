@@ -23,6 +23,7 @@ class PlayerPanelView @JvmOverloads constructor(
     private val positionView: TextView
     private val durationView: TextView
     private val playPauseButton: ImageButton
+    private val shuffleButton: ImageButton
     private val eqBars: View
     private val eqBar1: View
     private val eqBar2: View
@@ -40,6 +41,7 @@ class PlayerPanelView @JvmOverloads constructor(
         positionView = findViewById(R.id.tvPlayerPosition)
         durationView = findViewById(R.id.tvPlayerDuration)
         playPauseButton = findViewById(R.id.btnPlayerPlayPause)
+        shuffleButton = findViewById(R.id.btnPlayerShuffle)
         eqBars = findViewById(R.id.panelEqBars)
         eqBar1 = findViewById(R.id.panelEqBar1)
         eqBar2 = findViewById(R.id.panelEqBar2)
@@ -80,6 +82,16 @@ class PlayerPanelView @JvmOverloads constructor(
         }
         uploaderView.text = st.uploader
         applyIcon(st)
+        applyShuffleIcon()
+    }
+
+    private fun applyShuffleIcon() {
+        val enabled = PlaylistStore.shuffleEnabled()
+        shuffleButton.setColorFilter(
+            if (enabled) 0xFFE3E3E3.toInt() else 0xFF8A9099.toInt(),
+            android.graphics.PorterDuff.Mode.SRC_IN
+        )
+        shuffleButton.contentDescription = if (enabled) "Shuffle aktif" else "Shuffle nonaktif"
     }
 
     private fun applyIcon(st: PlaybackUiState) {
@@ -158,6 +170,10 @@ class PlayerPanelView @JvmOverloads constructor(
             if (st.isPlaying) AudioStreamPlayerFacade.pause(context)
             else if (st.isPaused && st.error == null) AudioStreamPlayerFacade.resume(context)
             else retryCurrent()
+        }
+        shuffleButton.setOnClickListener {
+            PlaylistStore.setShuffle(!PlaylistStore.shuffleEnabled())
+            applyShuffleIcon()
         }
         findViewById<ImageButton>(R.id.btnPlayerPrev).setOnClickListener {
             AudioStreamPlayerFacade.prev(context)

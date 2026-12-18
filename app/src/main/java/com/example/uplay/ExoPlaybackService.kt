@@ -485,7 +485,11 @@ class ExoPlaybackService : Service() {
 
     private fun playNext() {
         val queue = PlaylistStore.queueEntries(applicationContext)
-        val next = PlaylistStore.queueNext(applicationContext)
+        val next = if (PlaylistStore.shuffleEnabled()) {
+            PlaylistStore.queueNextShuffled(applicationContext)
+        } else {
+            PlaylistStore.queueNext(applicationContext)
+        }
         if (queue.isNotEmpty() && next >= 0) {
             playIndex(next)
         } else {
@@ -497,7 +501,11 @@ class ExoPlaybackService : Service() {
 
     private fun playPrev() {
         val queue = PlaylistStore.queueEntries(applicationContext)
-        val prev = PlaylistStore.queuePrev(applicationContext)
+        val prev = if (PlaylistStore.shuffleEnabled()) {
+            PlaylistStore.queuePrevShuffled(applicationContext)
+        } else {
+            PlaylistStore.queuePrev(applicationContext)
+        }
         if (queue.isNotEmpty() && prev >= 0) {
             playIndex(prev)
         }
