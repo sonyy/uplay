@@ -584,8 +584,8 @@ class ExoPlaybackService : Service() {
         val localUri = LocalFolderImporter.localUriOf(entry)
         if (localUri != null) {
             isLocalPlayback = true
-            startForegroundCompat(buildNotification(entry, loading = false, playing = false, pausedNow = false))
-            publishState(isLoading = false, isPlaying = false, title = entry.title, videoUrl = entry.videoUrl)
+            startForegroundCompat(buildNotification(entry, loading = true, playing = false, pausedNow = false))
+            publishState(isLoading = true, isPlaying = false, title = entry.title, videoUrl = entry.videoUrl)
             updateMetadata(entry, 0)
             try {
                 val mediaItem = MediaItem.fromUri(localUri)
@@ -608,8 +608,8 @@ class ExoPlaybackService : Service() {
         val localPointerFile = LocalFolderImporter.localPathOf(entry)
         if (localPointerFile != null) {
             isLocalPlayback = true
-            startForegroundCompat(buildNotification(entry, loading = false, playing = false, pausedNow = false))
-            publishState(isLoading = false, isPlaying = false, title = entry.title, videoUrl = entry.videoUrl)
+            startForegroundCompat(buildNotification(entry, loading = true, playing = false, pausedNow = false))
+            publishState(isLoading = true, isPlaying = false, title = entry.title, videoUrl = entry.videoUrl)
             updateMetadata(entry, 0)
             try {
                 val mediaItem = MediaItem.fromUri(Uri.fromFile(localPointerFile))
@@ -642,8 +642,8 @@ class ExoPlaybackService : Service() {
         if (local != null) {
             isLocalPlayback = true
         }
-        startForegroundCompat(buildNotification(entry, loading = local == null, playing = false, pausedNow = false))
-        publishState(isLoading = local == null, isPlaying = false, title = entry.title, videoUrl = entry.videoUrl)
+        startForegroundCompat(buildNotification(entry, loading = true, playing = false, pausedNow = false))
+        publishState(isLoading = true, isPlaying = false, title = entry.title, videoUrl = entry.videoUrl)
         updateMetadata(entry, 0)
 
         if (local != null) {
