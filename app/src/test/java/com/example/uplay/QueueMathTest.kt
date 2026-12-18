@@ -30,6 +30,17 @@ class QueueMathTest {
         assertEquals(0, queuePrevIndex(0, 1))
     }
 
+    @Test fun shufflePicksDifferentItemWhenPossible() {
+        val random = java.util.Random(7)
+        repeat(40) {
+            val next = shuffleOtherIndex(2, 5, random)
+            assert(next in 0..4)
+            assert(next != 2)
+        }
+        assertEquals(0, shuffleOtherIndex(0, 1, java.util.Random(1)))
+        assertEquals(-1, shuffleOtherIndex(0, 0, java.util.Random(1)))
+    }
+
     @Test fun syncedPlaylistDropsDeletedAndKeepsOrder() {
         val old = NamedPlaylist(
             id = "p1", name = "Folder",

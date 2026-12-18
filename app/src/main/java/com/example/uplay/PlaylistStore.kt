@@ -170,6 +170,14 @@ fun queuePrevIndex(current: Int, size: Int): Int {
     return if (current <= 0) size - 1 else current - 1
 }
 
+fun shuffleOtherIndex(current: Int, size: Int, random: java.util.Random): Int {
+    if (size <= 0) return -1
+    if (size == 1) return 0
+    var next = random.nextInt(size)
+    if (next == current) next = (next + 1 + random.nextInt(size - 1)) % size
+    return next
+}
+
 enum class RowPlayback { PLAYING, PAUSED, LOADING, IDLE }
 
 fun rowPlaybackFor(entryVideoUrl: String, st: PlaybackUiState): RowPlayback {
@@ -224,6 +232,7 @@ object PlaylistStore {
     private const val KEY_STATE = "state_v2"
 
     const val MAIN_ID = "main"
+    const val ALL_ID = "__all__"
     const val MAIN_DEFAULT_NAME = "-main playlist-"
 
     private val lock = Any()
@@ -239,6 +248,18 @@ object PlaylistStore {
 
     private val _activeFlow = MutableStateFlow(MAIN_ID)
     val activePlaylistIdFlow: StateFlow<String> = _activeFlow
+
+    // "Play all playlists" queue: a flattened snapshot of every playlist, with an optional
+    // shuffle order. Separate from [MAIN_ID] so next/prev during a global play stay in the
+    // same combined queue and never fall back to a single playlist.
+    private val _playAllItems = MutableStateFlow<List<PlaylistEntry>>(emptyList())
+    val playAllItemsFlow: StateFlow<List<PlaylistEntry>> = _playAllItems
+    private val _playAllIndex = MutableStateFlow(-1)
+    val playAllIndexFlow: StateFlow<Int> = _playAllIndex
+    private val _shuffleFlow = MutableStateFlow(false)
+    val shuffleFlow: StateFlow<Boolean> = _shuffleFlow
+    private var playAllOrder: List<Int> = emptyList()
+    private var playAllPosition = -1
 
     private var loaded = false
 
@@ -434,14 +455,59 @@ object PlaylistStore {
         _playlistsFlow.value.firstOrNull { it.id == playlistId }
     }
 
+    fun isPlayAllActive(): Boolean = synchronized(lock) { _playAllItems.value.isNotEmpty() }
+
+    fun shuffleEnabled(): Boolean = _shuffleFlow.value
+
+    fun startPlayAll(context: Context): Int = synchronized(lock) {
+        if (!loaded) load(context)
+        val combined = LinkedHashMap<String, PlaylistEntry>()
+        _playlistsFlow.value.sortedBy { it.id != MAIN_ID }.forEach { pl ->
+            pl.entries.forEach { entry ->
+                if (entry.videoUrl.isNotBlank() && !combined.containsKey(entry.videoUrl)) {
+                    combined[entry.videoUrl] = entry
+                }
+            }
+        }
+        val items = combined.values.toList()
+        _playAllItems.value = items
+        playAllOrder = items.indices.toList()
+        playAllPosition = if (items.isEmpty()) -1 else 0
+        _shuffleFlow.value = false
+        _playAllIndex.value
+    }
+
+    fun exitPlayAll() = synchronized(lock) {
+        _playAllItems.value = emptyList()
+        playAllOrder = emptyList()
+        playAllPosition = -1
+        _playAllIndex.value = -1
+    }
+
+    fun setShuffle(enabled: Boolean) = synchronized(lock) {
+        _shuffleFlow.value = enabled
+    }
+
+    fun queueNextShuffled(context: Context): Int = synchronized(lock) {
+        if (!loaded) load(context)
+        val size = queueEntries(context).size
+        shuffleOtherIndex(queueIndex(context), size, java.util.Random())
+    }
+
+    fun queuePrevShuffled(context: Context): Int = synchronized(lock) {
+        if (!loaded) load(context)
+        val size = queueEntries(context).size
+        shuffleOtherIndex(queueIndex(context), size, java.util.Random())
+    }
+
     fun queueEntries(context: Context): List<PlaylistEntry> = synchronized(lock) {
         if (!loaded) load(context)
-        queueLocked(context).entries
+        _playAllItems.value.ifEmpty { queueLocked(context).entries }
     }
 
     fun queueIndex(context: Context): Int = synchronized(lock) {
         if (!loaded) load(context)
-        queueCurrentLocked(context)
+        if (_playAllItems.value.isNotEmpty()) _playAllIndex.value else queueCurrentLocked(context)
     }
 
     fun queueCurrent(context: Context): PlaylistEntry? {
@@ -455,16 +521,33 @@ object PlaylistStore {
 
     fun queueNext(context: Context): Int = synchronized(lock) {
         if (!loaded) load(context)
+        val items = _playAllItems.value
+        if (items.isNotEmpty()) {
+            playAllPosition = if (playAllPosition >= 0) (playAllPosition + 1) % items.size else 0
+            return@synchronized playAllOrder.getOrElse(playAllPosition) { _playAllIndex.value }
+        }
         queueNextIndex(queueCurrentLocked(context), queueLocked(context).entries.size)
     }
 
     fun queuePrev(context: Context): Int = synchronized(lock) {
         if (!loaded) load(context)
+        val items = _playAllItems.value
+        if (items.isNotEmpty()) {
+            playAllPosition = if (playAllPosition >= 0) {
+                (playAllPosition - 1 + items.size) % items.size
+            } else 0
+            return@synchronized playAllOrder.getOrElse(playAllPosition) { _playAllIndex.value }
+        }
         queuePrevIndex(queueCurrentLocked(context), queueLocked(context).entries.size)
     }
 
     fun queueSetCurrent(context: Context, index: Int) = synchronized(lock) {
         if (!loaded) load(context)
+        if (_playAllItems.value.isNotEmpty()) {
+            _playAllIndex.value = index.coerceIn(-1, _playAllItems.value.lastIndex)
+            playAllPosition = playAllOrder.indexOf(index).coerceAtLeast(0)
+            return@synchronized
+        }
         val (main, current, others) = loadLocked(context)
         val activeId = _activeFlow.value
         if (activeId == MAIN_ID) {
@@ -512,6 +595,7 @@ object PlaylistStore {
 
     fun playFromPlaylist(context: Context, playlistId: String, index: Int): PlaylistEntry? = synchronized(lock) {
         if (!loaded) load(context)
+        exitPlayAll()
         val (main, current, others) = loadLocked(context)
         val entry: PlaylistEntry?
         if (playlistId == MAIN_ID) {
@@ -543,6 +627,7 @@ object PlaylistStore {
     }
 
     fun addOrReplace(context: Context, entry: PlaylistEntry): Int = synchronized(lock) {
+        exitPlayAll()
         val (main, current, others) = loadLocked(context)
         val list = main.entries.toMutableList()
         val existingIdx = list.indexOfFirst { it.videoUrl == entry.videoUrl }
