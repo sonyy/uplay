@@ -228,11 +228,17 @@ class ExoPlaybackService : Service() {
                         onExoPlayerStateChanged(state)
                     }
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        syncSession(
-                            if (isPlaying) PlaybackState.STATE_PLAYING
+                        val state = if (isPlaying) PlaybackState.STATE_PLAYING
                             else if (playbackStateOrNull() == Player.STATE_BUFFERING) PlaybackState.STATE_BUFFERING
                             else PlaybackState.STATE_PAUSED
-                        )
+                        syncSession(state)
+                        if (isPlaying) {
+                            isLocalPlayback = false
+                            startTicker()
+                            publishState(isLoading = false, isPlaying = true)
+                        } else if (state == PlaybackState.STATE_PAUSED && !paused) {
+                            publishState(isLoading = false, isPlaying = false, isPaused = true)
+                        }
                     }
                     override fun onPlayerError(error: PlaybackException) {
                         onExoPlayerError(error)
