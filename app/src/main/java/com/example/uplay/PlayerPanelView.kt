@@ -172,7 +172,7 @@ class PlayerPanelView @JvmOverloads constructor(
             else retryCurrent()
         }
         shuffleButton.setOnClickListener {
-            PlaylistStore.setShuffle(!PlaylistStore.shuffleEnabled())
+            PlaylistStore.setShuffle(context, !PlaylistStore.shuffleEnabled())
             applyShuffleIcon()
         }
         findViewById<ImageButton>(R.id.btnPlayerPrev).setOnClickListener {

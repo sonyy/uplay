@@ -203,14 +203,7 @@ class PlaylistActivity : AppCompatActivity() {
         })
 
         binding.btnPlayAll.setOnClickListener { playAll() }
-        binding.btnPlayAllPlaylists.setOnClickListener { playAllPlaylists() }
         binding.btnClearAll.setOnClickListener { confirmClearAll() }
-        lifecycleScope.launch {
-            PlaylistStore.shuffleFlow.collect { updatePlayAllPlaylistsButton() }
-        }
-        lifecycleScope.launch {
-            PlaylistStore.playAllItemsFlow.collect { updatePlayAllPlaylistsButton() }
-        }
         binding.btnNewPlaylist.setOnClickListener { promptNewPlaylist() }
         binding.btnImportPlaylist.setOnClickListener { launchImportFolder() }
         binding.btnRenamePlaylist.setOnClickListener { promptRenamePlaylist() }
@@ -628,55 +621,19 @@ class PlaylistActivity : AppCompatActivity() {
         binding.emptyState.visibility = if (empty) View.VISIBLE else View.GONE
         binding.recycler.visibility = if (empty) View.GONE else View.VISIBLE
         binding.btnClearAll.visibility = if (empty) View.GONE else View.VISIBLE
-        binding.btnPlayAll.visibility = if (empty) View.GONE else View.VISIBLE
-        binding.btnPlayAllPlaylists.visibility =
-            if (PlaylistStore.playlists(this).any { it.entries.isNotEmpty() }) View.VISIBLE else View.GONE
+        val hasAny = PlaylistStore.playlists(this).any { it.entries.isNotEmpty() }
+        binding.btnPlayAll.visibility = if (hasAny) View.VISIBLE else View.GONE
         binding.tvCount.text = if (empty) "" else "${playlist.entries.size} lagu"
     }
 
     private fun playAll() {
-        val playlist = currentPlaylist()
-        if (playlist.entries.isEmpty()) return
-        val idx = if (playlist.id == PlaylistStore.MAIN_ID) {
-            PlaylistStore.currentIndex(this).takeIf { it >= 0 } ?: 0
-        } else {
-            playlist.currentIndex.takeIf { it in playlist.entries.indices } ?: 0
+        val start = PlaylistStore.startPlayAll(this)
+        if (start < 0) {
+            Toast.makeText(this, "Semua playlist kosong", Toast.LENGTH_SHORT).show()
+            return
         }
-        AudioStreamPlayerFacade.playFromPlaylist(this, playlist.id, idx)
-    }
-
-    private fun playAllPlaylists() {
-        if (!PlaylistStore.isPlayAllActive()) {
-            val start = PlaylistStore.startPlayAll(this)
-            if (start < 0) {
-                Toast.makeText(this, "Semua playlist kosong", Toast.LENGTH_SHORT).show()
-                return
-            }
-            AudioStreamPlayerFacade.playIndex(this, start)
-            Toast.makeText(this, "Memutar semua playlist", Toast.LENGTH_SHORT).show()
-        } else {
-            val enabled = !PlaylistStore.shuffleEnabled()
-            PlaylistStore.setShuffle(enabled)
-            Toast.makeText(
-                this,
-                if (enabled) "Shuffle aktif" else "Shuffle nonaktif",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-        updatePlayAllPlaylistsButton()
-    }
-
-    private fun updatePlayAllPlaylistsButton() {
-        val active = PlaylistStore.isPlayAllActive()
-        val shuffle = PlaylistStore.shuffleEnabled()
-        binding.btnPlayAllPlaylists.setImageResource(
-            if (active && shuffle) R.drawable.ic_shuffle else R.drawable.ic_play_all
-        )
-        binding.btnPlayAllPlaylists.contentDescription = when {
-            active && shuffle -> "Semua playlist (shuffle aktif)"
-            active -> "Semua playlist (urutan biasa)"
-            else -> "Putar semua playlist"
-        }
+        AudioStreamPlayerFacade.playIndex(this, start)
+        Toast.makeText(this, "Memutar semua playlist", Toast.LENGTH_SHORT).show()
     }
 
     private fun removeAt(position: Int) {
