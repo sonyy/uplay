@@ -249,17 +249,15 @@ object PlaylistStore {
     private val _activeFlow = MutableStateFlow(MAIN_ID)
     val activePlaylistIdFlow: StateFlow<String> = _activeFlow
 
-    // "Play all playlists" queue: a flattened snapshot of every playlist, with an optional
-    // shuffle order. Separate from [MAIN_ID] so next/prev during a global play stay in the
-    // same combined queue and never fall back to a single playlist.
     private val _playAllItems = MutableStateFlow<List<PlaylistEntry>>(emptyList())
     val playAllItemsFlow: StateFlow<List<PlaylistEntry>> = _playAllItems
     private val _playAllIndex = MutableStateFlow(-1)
     val playAllIndexFlow: StateFlow<Int> = _playAllIndex
     private val _shuffleFlow = MutableStateFlow(false)
     val shuffleFlow: StateFlow<Boolean> = _shuffleFlow
-    private var playAllOrder: List<Int> = emptyList()
-    private var playAllPosition = -1
+    private var shuffleOrder: List<Int> = emptyList()
+    private var shufflePos = -1
+    private var shuffleQueueKey: String = ""
 
     private var loaded = false
 
@@ -471,33 +469,123 @@ object PlaylistStore {
         }
         val items = combined.values.toList()
         _playAllItems.value = items
-        playAllOrder = items.indices.toList()
-        playAllPosition = if (items.isEmpty()) -1 else 0
+        _playAllIndex.value = if (items.isEmpty()) -1 else 0
         _shuffleFlow.value = false
+        clearShuffleCycleLocked()
         _playAllIndex.value
     }
 
     fun exitPlayAll() = synchronized(lock) {
         _playAllItems.value = emptyList()
-        playAllOrder = emptyList()
-        playAllPosition = -1
         _playAllIndex.value = -1
+        clearShuffleCycleLocked()
     }
 
-    fun setShuffle(enabled: Boolean) = synchronized(lock) {
+    fun setShuffle(context: Context, enabled: Boolean) = synchronized(lock) {
+        if (!loaded) load(context)
         _shuffleFlow.value = enabled
+        if (enabled) {
+            if (_playAllItems.value.isNotEmpty()) exitPlayAll()
+            ensureShuffleCycleLocked(context, forceNew = true)
+        } else {
+            clearShuffleCycleLocked()
+        }
     }
 
     fun queueNextShuffled(context: Context): Int = synchronized(lock) {
         if (!loaded) load(context)
-        val size = queueEntries(context).size
-        shuffleOtherIndex(queueIndex(context), size, java.util.Random())
+        if (_playAllItems.value.isNotEmpty()) return@synchronized queueNext(context)
+        val q = queueLocked(context)
+        val size = q.entries.size
+        if (size <= 0) return@synchronized -1
+        ensureShuffleCycleLocked(context, forceNew = false)
+        if (shuffleOrder.isEmpty()) return@synchronized -1
+        val current = queueCurrentLocked(context)
+        if (shufflePos < 0 || shufflePos !in shuffleOrder.indices || shuffleOrder.getOrNull(shufflePos) != current) {
+            shufflePos = shuffleOrder.indexOf(current).takeIf { it >= 0 } ?: 0
+        }
+        val nextPos = shufflePos + 1
+        if (nextPos >= shuffleOrder.size) {
+            val last = shuffleOrder.lastOrNull() ?: current
+            ensureShuffleCycleLocked(context, forceNew = true, avoidFirst = last)
+            shufflePos = 0
+        } else {
+            shufflePos = nextPos
+        }
+        shuffleOrder.getOrElse(shufflePos) { current }.also { setCurrentActiveLocked(context, it) }
     }
 
     fun queuePrevShuffled(context: Context): Int = synchronized(lock) {
         if (!loaded) load(context)
-        val size = queueEntries(context).size
-        shuffleOtherIndex(queueIndex(context), size, java.util.Random())
+        if (_playAllItems.value.isNotEmpty()) return@synchronized queuePrev(context)
+        val q = queueLocked(context)
+        val size = q.entries.size
+        if (size <= 0) return@synchronized -1
+        ensureShuffleCycleLocked(context, forceNew = false)
+        if (shuffleOrder.isEmpty()) return@synchronized -1
+        val current = queueCurrentLocked(context)
+        if (shufflePos < 0 || shufflePos !in shuffleOrder.indices || shuffleOrder.getOrNull(shufflePos) != current) {
+            shufflePos = shuffleOrder.indexOf(current).takeIf { it >= 0 } ?: 0
+        }
+        val prevPos = shufflePos - 1
+        if (prevPos < 0) {
+            val first = shuffleOrder.firstOrNull() ?: current
+            ensureShuffleCycleLocked(context, forceNew = true, avoidLast = first)
+            shufflePos = shuffleOrder.lastIndex.coerceAtLeast(0)
+        } else {
+            shufflePos = prevPos
+        }
+        shuffleOrder.getOrElse(shufflePos) { current }.also { setCurrentActiveLocked(context, it) }
+    }
+
+    private fun ensureShuffleCycleLocked(
+        context: Context,
+        forceNew: Boolean,
+        avoidFirst: Int? = null,
+        avoidLast: Int? = null
+    ) {
+        val q = queueLocked(context)
+        val size = q.entries.size
+        val key = "${_activeFlow.value}|$size|${q.entries.joinToString("|") { it.videoUrl }}"
+        if (size <= 0) {
+            clearShuffleCycleLocked()
+            return
+        }
+        val needsNew = forceNew || shuffleOrder.size != size || shuffleQueueKey != key
+        if (!needsNew) return
+        val indices = MutableList(size) { it }
+        indices.shuffle(java.util.Random())
+        if (avoidFirst != null && indices.size > 1 && indices.first() == avoidFirst) {
+            indices.add(indices.removeAt(0))
+        }
+        if (avoidLast != null && indices.size > 1 && indices.last() == avoidLast) {
+            indices.add(0, indices.removeAt(indices.lastIndex))
+        }
+        shuffleOrder = indices
+        shuffleQueueKey = key
+        val current = queueCurrentLocked(context)
+        shufflePos = shuffleOrder.indexOf(current).takeIf { it >= 0 } ?: -1
+    }
+
+    private fun clearShuffleCycleLocked() {
+        shuffleOrder = emptyList()
+        shufflePos = -1
+        shuffleQueueKey = ""
+    }
+
+    private fun setCurrentActiveLocked(context: Context, index: Int) {
+        val (main, current, others) = loadLocked(context)
+        val activeId = _activeFlow.value
+        if (activeId == MAIN_ID) {
+            persist(context, main, index.coerceIn(-1, main.entries.lastIndex), others, activeId)
+        } else {
+            val pIdx = others.indexOfFirst { it.id == activeId }
+            if (pIdx >= 0) {
+                val p = others[pIdx]
+                others[pIdx] = p.copy(currentIndex = index.coerceIn(-1, p.entries.lastIndex))
+            }
+            persist(context, main, current, others, activeId)
+        }
     }
 
     fun queueEntries(context: Context): List<PlaylistEntry> = synchronized(lock) {
@@ -523,8 +611,10 @@ object PlaylistStore {
         if (!loaded) load(context)
         val items = _playAllItems.value
         if (items.isNotEmpty()) {
-            playAllPosition = if (playAllPosition >= 0) (playAllPosition + 1) % items.size else 0
-            return@synchronized playAllOrder.getOrElse(playAllPosition) { _playAllIndex.value }
+            val cur = _playAllIndex.value
+            val next = if (cur < 0) 0 else (cur + 1) % items.size
+            _playAllIndex.value = next
+            return@synchronized next
         }
         queueNextIndex(queueCurrentLocked(context), queueLocked(context).entries.size)
     }
@@ -533,10 +623,10 @@ object PlaylistStore {
         if (!loaded) load(context)
         val items = _playAllItems.value
         if (items.isNotEmpty()) {
-            playAllPosition = if (playAllPosition >= 0) {
-                (playAllPosition - 1 + items.size) % items.size
-            } else 0
-            return@synchronized playAllOrder.getOrElse(playAllPosition) { _playAllIndex.value }
+            val cur = _playAllIndex.value
+            val prev = if (cur <= 0) items.size - 1 else cur - 1
+            _playAllIndex.value = prev
+            return@synchronized prev
         }
         queuePrevIndex(queueCurrentLocked(context), queueLocked(context).entries.size)
     }
@@ -545,7 +635,6 @@ object PlaylistStore {
         if (!loaded) load(context)
         if (_playAllItems.value.isNotEmpty()) {
             _playAllIndex.value = index.coerceIn(-1, _playAllItems.value.lastIndex)
-            playAllPosition = playAllOrder.indexOf(index).coerceAtLeast(0)
             return@synchronized
         }
         val (main, current, others) = loadLocked(context)
@@ -559,6 +648,11 @@ object PlaylistStore {
                 others[pIdx] = p.copy(currentIndex = index.coerceIn(-1, p.entries.lastIndex))
             }
             persist(context, main, current, others, activeId)
+        }
+        val q = queueLocked(context)
+        val cur = q.currentIndex.coerceIn(-1, q.entries.lastIndex)
+        if (shuffleOrder.isNotEmpty() && shuffleQueueKey.startsWith("${_activeFlow.value}|")) {
+            shufflePos = shuffleOrder.indexOf(cur)
         }
     }
 
