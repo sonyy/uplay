@@ -395,7 +395,6 @@ class ExoPlaybackService : Service() {
     private fun onExoPlayerError(error: PlaybackException) {
         if (currentGen != playGeneration) return
         CrashLogger.log(applicationContext, error, "exoplayer error")
-        val msg = error.message ?: "Unknown error"
 
         // A 403 from googlevideo almost always means the resolved signed URL expired.
         // Re-resolve once and retry instead of killing playback on the first transient failure.
@@ -441,8 +440,7 @@ class ExoPlaybackService : Service() {
                     }
                     withContext(Dispatchers.Main) {
                         if (currentGen == playGeneration) {
-                            publishError(playbackErrorMessage(msg))
-                            stopSelf()
+                            skipToNextOnError()
                         }
                     }
                 }
@@ -450,8 +448,20 @@ class ExoPlaybackService : Service() {
             }
         }
 
-        publishError(playbackErrorMessage(msg))
-        stopSelf()
+        skipToNextOnError()
+    }
+
+    /** Ketika item error, lewati langsung ke item berikutnya di queue (aktif / semua playlist / shuffle)
+     *  tanpa menampilkan dialog error. Jika tidak ada item berikutnya, matikan layanan.
+     */
+    private fun skipToNextOnError() {
+        val ctx = applicationContext
+        val nextIdx = PlaylistStore.queueNext(ctx)
+        if (nextIdx >= 0) {
+            playIndex(nextIdx)
+        } else {
+            stopSelf()
+        }
     }
 
     // Expected YouTube failures should read as guidance, not as a raw extractor stack message.
@@ -821,7 +831,7 @@ class ExoPlaybackService : Service() {
         val resolvedVideoUrl = videoUrl ?: prev.videoUrl ?: entry?.videoUrl
         val resolvedTitle = title.ifBlank { prev.title.ifBlank { entry?.title.orEmpty() } }
         PlaybackStateHolder.state.value = PlaybackUiState(
-            isLoading = isLoading,
+            isLoading = if (isPlaying) false else isLoading,
             isPlaying = isPlaying,
             isPaused = isPaused,
             title = resolvedTitle.ifBlank { "Audio" },
