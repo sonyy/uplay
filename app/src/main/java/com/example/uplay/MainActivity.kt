@@ -164,14 +164,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun queryDisplayName(uri: android.net.Uri): String? {
-        return runCatching {
-            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                if (nameIndex != -1 && cursor.moveToFirst()) {
-                    cursor.getString(nameIndex)
-                } else null
-            }
-        }.getOrNull()
+        val cursor1 = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+        if (cursor1 != null && cursor1.moveToFirst()) {
+            val name = cursor1.getString(0)
+            cursor1.close()
+            return name
+        }
+        if (cursor1 != null) cursor1.close()
+        val cursor2 = contentResolver.query(uri, arrayOf(android.provider.MediaStore.Audio.Media.DISPLAY_NAME), null, null, null)
+        if (cursor2 != null && cursor2.moveToFirst()) {
+            val name = cursor2.getString(0)
+            cursor2.close()
+            return name
+        }
+        if (cursor2 != null) cursor2.close()
+        return uri.pathSegments.lastOrNull()
     }
 
     private fun showLastCrashIfAny() {
