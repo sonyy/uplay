@@ -287,7 +287,8 @@ class ExoPlaybackService : Service() {
     private fun onExoPlayerStateChanged(state: Int) {
         if (state == Player.STATE_BUFFERING) {
             if (!isLocalPlayback) {
-                publishState(isLoading = true, isPlaying = false)
+                val playing = exoPlayer?.isPlaying == true
+                publishState(isLoading = !playing, isPlaying = playing)
                 syncSession(PlaybackState.STATE_BUFFERING)
             }
         } else if (state == Player.STATE_READY) {
