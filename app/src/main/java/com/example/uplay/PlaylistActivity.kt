@@ -1017,16 +1017,17 @@ class PlaylistAdapter(
     fun submit(newItems: List<PlaylistEntry>, newCurrent: Int, main: Boolean) {
         val structuralChange = items != newItems
         val oldCurrent = currentIndex
-        items = newItems
-        currentIndex = newCurrent
-        isMain = main
         if (structuralChange) {
-            if (holderPositionVisible()) {
-                notifyDataSetChanged()
-            } else {
-                deferredSubmit(main)
+            if (!holderPositionVisible()) {
+                pendingMain = main
+                pendingItems = newItems
+                pendingCurrent = newCurrent
+                return
             }
+            applyStructural(newItems, newCurrent, main)
         } else {
+            currentIndex = newCurrent
+            isMain = main
             if (oldCurrent in items.indices) notifyItemChanged(oldCurrent)
             if (newCurrent in items.indices && newCurrent != oldCurrent) notifyItemChanged(newCurrent)
         }
@@ -1034,26 +1035,34 @@ class PlaylistAdapter(
 
     private var pendingMain: Boolean? = null
     private var pendingItems: List<PlaylistEntry>? = null
+    private var pendingCurrent: Int? = null
 
     private fun holderPositionVisible(): Boolean =
         !recyclerView.isComputingLayout &&
             (recyclerView.itemAnimator?.isRunning != true)
 
-    private fun deferredSubmit(main: Boolean) {
-        pendingMain = main
-        pendingItems = items
-    }
-
     fun flushDeferredSubmit() {
         val pending = pendingItems ?: return
         val main = pendingMain ?: return
+        val cur = pendingCurrent ?: currentIndex
         pendingItems = null
         pendingMain = null
-        if (pending != items) {
-            items = pending
-            isMain = main
-        }
-        notifyDataSetChanged()
+        pendingCurrent = null
+        applyStructural(pending, cur, main)
+    }
+
+    private fun applyStructural(newItems: List<PlaylistEntry>, newCurrent: Int, main: Boolean) {
+        val old = items
+        items = newItems
+        currentIndex = newCurrent
+        isMain = main
+        val diff = androidx.recyclerview.widget.DiffUtil.calculateDiff(object : androidx.recyclerview.widget.DiffUtil.Callback() {
+            override fun getOldListSize(): Int = old.size
+            override fun getNewListSize(): Int = newItems.size
+            override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean = old[oldPos].videoUrl == newItems[newPos].videoUrl
+            override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean = old[oldPos] == newItems[newPos]
+        })
+        diff.dispatchUpdatesTo(this)
     }
 
     private var lastActivePositions: Set<Int> = emptySet()

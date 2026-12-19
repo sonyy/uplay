@@ -114,6 +114,11 @@ class ExoPlaybackService : Service() {
     private var retriedGeneration: Long = -1
 
     private var isLocalPlayback = false
+    @Volatile
+    private var suppressPlayerCallbacks = false
+    @Volatile
+    private var navDirection: Int = 1
+    private var errorSkipCount: Int = 0
 
     // #3: uplay always yields audio to other apps/calls. Manual AudioManager focus
     // (not ExoPlayer handleAudioFocus) so loss = hard pause and we never auto-resume;
@@ -228,6 +233,7 @@ class ExoPlaybackService : Service() {
                         onExoPlayerStateChanged(state)
                     }
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        if (suppressPlayerCallbacks) return
                         val state = if (isPlaying) PlaybackState.STATE_PLAYING
                             else if (playbackStateOrNull() == Player.STATE_BUFFERING) PlaybackState.STATE_BUFFERING
                             else PlaybackState.STATE_PAUSED
@@ -285,6 +291,7 @@ class ExoPlaybackService : Service() {
     }
 
     private fun onExoPlayerStateChanged(state: Int) {
+        if (suppressPlayerCallbacks) return
         if (state == Player.STATE_BUFFERING) {
             val shouldPlay = exoPlayer?.playWhenReady == true
             publishState(isLoading = !shouldPlay, isPlaying = shouldPlay)
@@ -391,6 +398,7 @@ class ExoPlaybackService : Service() {
     }
 
     private fun onExoPlayerError(error: PlaybackException) {
+        if (suppressPlayerCallbacks) return
         if (currentGen != playGeneration) return
         CrashLogger.log(applicationContext, error, "exoplayer error")
 
@@ -449,12 +457,24 @@ class ExoPlaybackService : Service() {
         skipToNextOnError()
     }
 
-    /** Ketika item error, lewati langsung ke item berikutnya di queue (aktif / semua playlist / shuffle)
-     *  tanpa menampilkan dialog error. Jika tidak ada item berikutnya, matikan layanan.
-     */
     private fun skipToNextOnError() {
         val ctx = applicationContext
-        val nextIdx = PlaylistStore.queueNext(ctx)
+        val queue = PlaylistStore.queueEntries(ctx)
+        if (queue.isEmpty()) {
+            stopSelf()
+            return
+        }
+        val maxSkips = queue.size.coerceAtLeast(1)
+        if (errorSkipCount >= maxSkips) {
+            publishError("Tidak bisa memutar item berikutnya")
+            stopSelf()
+            return
+        }
+        errorSkipCount += 1
+        val nextIdx = when (navDirection) {
+            -1 -> if (PlaylistStore.shuffleEnabled()) PlaylistStore.queuePrevShuffled(ctx) else PlaylistStore.queuePrev(ctx)
+            else -> if (PlaylistStore.shuffleEnabled()) PlaylistStore.queueNextShuffled(ctx) else PlaylistStore.queueNext(ctx)
+        }
         if (nextIdx >= 0) {
             playIndex(nextIdx)
         } else {
@@ -493,6 +513,8 @@ class ExoPlaybackService : Service() {
     }
 
     private fun playNext() {
+        navDirection = 1
+        errorSkipCount = 0
         val queue = PlaylistStore.queueEntries(applicationContext)
         val next = if (PlaylistStore.shuffleEnabled()) {
             PlaylistStore.queueNextShuffled(applicationContext)
@@ -509,6 +531,8 @@ class ExoPlaybackService : Service() {
     }
 
     private fun playPrev() {
+        navDirection = -1
+        errorSkipCount = 0
         val queue = PlaylistStore.queueEntries(applicationContext)
         val prev = if (PlaylistStore.shuffleEnabled()) {
             PlaylistStore.queuePrevShuffled(applicationContext)
@@ -526,6 +550,8 @@ class ExoPlaybackService : Service() {
         startForegroundCompat(buildStartupNotification())
         when (intent?.action) {
             ACTION_PLAY_INDEX -> {
+                navDirection = 0
+                errorSkipCount = 0
                 val playlistId = intent.getStringExtra(EXTRA_PLAYLIST_ID)
                 val idx = intent.getIntExtra(EXTRA_INDEX, PlaylistStore.queueIndex(applicationContext))
                 val url = intent.getStringExtra(EXTRA_VIDEO_URL)
@@ -543,6 +569,8 @@ class ExoPlaybackService : Service() {
                 }
             }
             ACTION_PLAY_URL -> {
+                navDirection = 0
+                errorSkipCount = 0
                 val url = intent.getStringExtra(EXTRA_VIDEO_URL).orEmpty()
                 val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
                 val uploader = intent.getStringExtra(EXTRA_UPLOADER).orEmpty()
@@ -575,8 +603,10 @@ class ExoPlaybackService : Service() {
         currentGen = ++playGeneration
         advanceScheduled = false
         retriedGeneration = -1
+        suppressPlayerCallbacks = true
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
+        suppressPlayerCallbacks = false
 
         PlaylistStore.load(appCtx)
         val list = PlaylistStore.queueEntries(appCtx)
@@ -823,11 +853,8 @@ class ExoPlaybackService : Service() {
     ) {
         val entry = entryForPlayback()
         val prev = PlaybackStateHolder.state.value
-        // Callers (BUFFERING/READY) often pass no title/videoUrl; keep the values already
-        // published (or fall back to the current playlist entry) so the home player panel
-        // stays visible instead of vanishing whenever buffering/ready fires.
-        val resolvedVideoUrl = videoUrl ?: prev.videoUrl ?: entry?.videoUrl
-        val resolvedTitle = title.ifBlank { prev.title.ifBlank { entry?.title.orEmpty() } }
+        val resolvedVideoUrl = videoUrl ?: entry?.videoUrl ?: prev.videoUrl
+        val resolvedTitle = title.ifBlank { entry?.title?.ifBlank { prev.title } ?: prev.title }
         PlaybackStateHolder.state.value = PlaybackUiState(
             isLoading = if (isPlaying) false else isLoading,
             isPlaying = isPlaying,
@@ -841,13 +868,15 @@ class ExoPlaybackService : Service() {
     private fun publishError(message: String) {
         val entry = entryForPlayback()
         val prev = PlaybackStateHolder.state.value
+        val resolvedVideoUrl = entry?.videoUrl ?: prev.videoUrl
+        val resolvedTitle = entry?.title?.ifBlank { prev.title } ?: prev.title
         PlaybackStateHolder.state.value = PlaybackUiState(
             isLoading = false,
             isPlaying = false,
             isPaused = false,
-            title = prev.title.ifBlank { entry?.title ?: "Audio" },
-            videoUrl = prev.videoUrl ?: entry?.videoUrl,
-            uploader = prev.uploader.ifBlank { entry?.uploader.orEmpty() },
+            title = resolvedTitle.ifBlank { "Audio" },
+            videoUrl = resolvedVideoUrl,
+            uploader = entry?.uploader.orEmpty().ifBlank { prev.uploader },
             error = message
         )
     }
