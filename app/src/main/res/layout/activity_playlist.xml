@@ -132,13 +132,6 @@
         android:paddingEnd="2dp"
         android:paddingTop="6dp">
 
-        <Spinner
-            android:id="@+id/spinnerPlaylists"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:spinnerMode="dropdown" />
-
         <ImageButton
             android:id="@+id/btnNewPlaylist"
             android:layout_width="36dp"
@@ -174,6 +167,13 @@
             android:contentDescription="Hapus playlist"
             android:src="@drawable/ic_delete"
             app:tint="#E3E3E3" />
+
+        <Spinner
+            android:id="@+id/spinnerPlaylists"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:spinnerMode="dropdown" />
     </LinearLayout>
 
     <LinearLayout
@@ -197,8 +197,8 @@
             android:layout_width="36dp"
             android:layout_height="36dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Putar semua playlist"
-            android:src="@drawable/ic_play_all"
+            android:contentDescription="Putar playlist aktif"
+            android:src="@drawable/ic_play"
             android:padding="6dp"
             app:tint="#E3E3E3" />
 
