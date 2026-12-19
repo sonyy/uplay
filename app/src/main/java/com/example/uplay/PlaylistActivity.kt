@@ -202,7 +202,7 @@ class PlaylistActivity : AppCompatActivity() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {}
         })
 
-        binding.btnPlayAll.setOnClickListener { playAll() }
+        binding.btnPlayAll.setOnClickListener { togglePlayAll() }
         binding.btnClearAll.setOnClickListener { confirmClearAll() }
         binding.btnNewPlaylist.setOnClickListener { promptNewPlaylist() }
         binding.btnImportPlaylist.setOnClickListener { launchImportFolder() }
@@ -623,10 +623,19 @@ class PlaylistActivity : AppCompatActivity() {
         binding.btnClearAll.visibility = if (empty) View.GONE else View.VISIBLE
         val hasAny = PlaylistStore.playlists(this).any { it.entries.isNotEmpty() }
         binding.btnPlayAll.visibility = if (hasAny) View.VISIBLE else View.GONE
+        updatePlayAllButtonIcon()
         binding.tvCount.text = if (empty) "" else "${playlist.entries.size} lagu"
     }
 
-    private fun playAll() {
+    private fun togglePlayAll() {
+        if (PlaylistStore.isPlayAllActive()) {
+            exitPlayAllToggle()
+        } else {
+            enterPlayAllToggle()
+        }
+    }
+
+    private fun enterPlayAllToggle() {
         val start = PlaylistStore.startPlayAll(this)
         if (start < 0) {
             Toast.makeText(this, "Semua playlist kosong", Toast.LENGTH_SHORT).show()
@@ -634,6 +643,31 @@ class PlaylistActivity : AppCompatActivity() {
         }
         AudioStreamPlayerFacade.playIndex(this, start)
         Toast.makeText(this, "Memutar semua playlist", Toast.LENGTH_SHORT).show()
+        updatePlayAllButtonIcon()
+    }
+
+    private fun exitPlayAllToggle() {
+        PlaylistStore.exitPlayAll()
+        val playlist = currentPlaylist()
+        if (playlist.entries.isEmpty()) {
+            AudioStreamPlayerFacade.stop(this)
+        } else {
+            val idx = if (playlist.id == PlaylistStore.MAIN_ID) {
+                PlaylistStore.currentIndex(this).takeIf { it >= 0 } ?: 0
+            } else {
+                playlist.currentIndex.takeIf { it in playlist.entries.indices } ?: 0
+            }
+            AudioStreamPlayerFacade.playFromPlaylist(this, playlist.id, idx)
+        }
+        Toast.makeText(this, "Memutar playlist aktif", Toast.LENGTH_SHORT).show()
+        updatePlayAllButtonIcon()
+    }
+
+    private fun updatePlayAllButtonIcon() {
+        val active = PlaylistStore.isPlayAllActive()
+        binding.btnPlayAll.setImageResource(if (active) R.drawable.ic_play_all else R.drawable.ic_play)
+        binding.btnPlayAll.contentDescription =
+            if (active) "Putar semua playlist" else "Putar playlist aktif"
     }
 
     private fun removeAt(position: Int) {
