@@ -940,6 +940,23 @@ object PlaylistStore {
         true
     }
 
+    fun replaceEntriesIncludingMain(context: Context, playlistId: String, entries: List<PlaylistEntry>): Boolean = synchronized(lock) {
+        val (main, current, others) = loadLocked(context)
+        if (playlistId == MAIN_ID) {
+            val newIndex = entries.indexOfFirst { it.videoUrl == main.entries.getOrNull(main.currentIndex)?.videoUrl }
+                .takeIf { it >= 0 } ?: main.currentIndex.coerceIn(-1, entries.lastIndex)
+            persist(context, main.copy(entries = entries), newIndex, others)
+            return true
+        }
+        val idx = others.indexOfFirst { it.id == playlistId }
+        if (idx < 0) return@synchronized false
+        val newIndex = entries.indexOfFirst { it.videoUrl == others[idx].entries.getOrNull(others[idx].currentIndex)?.videoUrl }
+            .takeIf { it >= 0 } ?: others[idx].currentIndex.coerceIn(-1, entries.lastIndex)
+        others[idx] = others[idx].copy(entries = entries, currentIndex = newIndex)
+        persist(context, main, current, others)
+        true
+    }
+
     fun relinkSource(
         context: Context,
         playlistId: String,

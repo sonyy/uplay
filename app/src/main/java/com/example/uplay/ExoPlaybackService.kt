@@ -86,6 +86,7 @@ class ExoPlaybackService : Service() {
         const val ACTION_NEXT = "com.example.uplay.playback.NEXT"
         const val ACTION_PREV = "com.example.uplay.playback.PREV"
         const val ACTION_STOP = "com.example.uplay.playback.STOP"
+        const val ACTION_SHUFFLE = "com.example.uplay.playback.SHUFFLE"
         const val ACTION_SEEK = "com.example.uplay.playback.SEEK"
         const val EXTRA_INDEX = "index"
         const val EXTRA_VIDEO_URL = "video_url"
@@ -594,6 +595,18 @@ class ExoPlaybackService : Service() {
                 stopSelf()
                 stopForegroundCompat()
             }
+            ACTION_SHUFFLE -> {
+                PlaylistStore.setShuffle(applicationContext, !PlaylistStore.shuffleEnabled())
+                val st = PlaybackStateHolder.state.value
+                publishState(
+                    isLoading = st.isLoading,
+                    isPlaying = st.isPlaying,
+                    title = st.title,
+                    videoUrl = st.videoUrl,
+                    isPaused = st.isPaused
+                )
+                playbackStateOrNull()?.let { syncSession(it) }
+            }
         }
         return START_STICKY
     }
@@ -929,7 +942,7 @@ class ExoPlaybackService : Service() {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(mainPendingIntent())
 
-        for (action in PlaybackNotificationActions.transport(playing)) {
+        for (action in PlaybackNotificationActions.transport(playing, PlaylistStore.shuffleEnabled())) {
             builder.addAction(
                 Notification.Action.Builder(
                     android.graphics.drawable.Icon.createWithResource(this, action.iconRes),

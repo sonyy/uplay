@@ -267,6 +267,40 @@ object LocalFolderImporter {
         return changed
     }
 
+    fun syncAllLocalFiles(context: Context): Int {
+        var changed = syncLinkedPlaylists(context)
+        for (playlist in PlaylistStore.playlists(context)) {
+            if (playlist.sourceUri?.isNotBlank() == true) continue
+            val pruned = LocalFileSync.pruneDeletedLocalEntries(playlist.entries) { entry ->
+                localFileExists(context, entry)
+            }
+            if (pruned.size != playlist.entries.size) {
+                changed += if (playlist.id == PlaylistStore.MAIN_ID) {
+                    if (PlaylistStore.replaceEntriesIncludingMain(context, playlist.id, pruned)) 1 else 0
+                } else {
+                    if (PlaylistStore.replaceEntries(context, playlist.id, pruned)) 1 else 0
+                }
+            }
+        }
+        return changed
+    }
+
+    private fun localFileExists(context: Context, entry: PlaylistEntry): Boolean {
+        entry.localPath?.takeIf { it.isNotBlank() }?.let { return File(it).exists() }
+        val uriStr = entry.localUri ?: entry.videoUrl
+        return when {
+            uriStr.startsWith("file://") -> File(Uri.parse(uriStr).path ?: "").exists()
+            uriStr.startsWith("content://") -> try {
+                context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { true } ?: false
+            } catch (e: java.io.FileNotFoundException) {
+                false
+            } catch (e: Exception) {
+                true
+            }
+            else -> true
+        }
+    }
+
     // Tautan lama (#17) menyimpan document id tanpa tree root yang bergrant.
     // Document id-nya exact, jadi cukup cari root bergrant yang authority-nya sama
     // dan memuat id itu — tanpa heuristik nama folder.

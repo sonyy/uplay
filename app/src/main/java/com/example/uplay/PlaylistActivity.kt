@@ -275,7 +275,7 @@ class PlaylistActivity : AppCompatActivity() {
         PlaylistStore.load(this)
         render()
         lifecycleScope.launch(Dispatchers.IO) {
-            val changed = runCatching { LocalFolderImporter.syncLinkedPlaylists(this@PlaylistActivity) }
+            val changed = runCatching { LocalFileSyncObserver.syncNow(this@PlaylistActivity) }
                 .getOrDefault(0)
             if (changed > 0) withContext(Dispatchers.Main) { render() }
         }
