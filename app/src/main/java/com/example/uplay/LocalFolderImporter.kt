@@ -286,10 +286,13 @@ object LocalFolderImporter {
     }
 
     private fun localFileExists(context: Context, entry: PlaylistEntry): Boolean {
-        entry.localPath?.takeIf { it.isNotBlank() }?.let { return File(it).exists() }
+        entry.localPath?.takeIf { it.isNotBlank() }?.let {
+            val f = File(it)
+            f.exists() && f.length() > 0
+        }
         val uriStr = entry.localUri ?: entry.videoUrl
         return when {
-            uriStr.startsWith("file://") -> File(Uri.parse(uriStr).path ?: "").exists()
+            uriStr.startsWith("file://") -> File(Uri.parse(uriStr).path ?: "").let { f -> f.exists() && f.length() > 0 }
             uriStr.startsWith("content://") -> try {
                 context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { true } ?: false
             } catch (e: java.io.FileNotFoundException) {
@@ -299,6 +302,23 @@ object LocalFolderImporter {
             }
             else -> true
         }
+    }
+
+    fun localDirs(context: Context): Set<String> {
+        val dirs = mutableSetOf<String>()
+        for (playlist in PlaylistStore.playlists(context)) {
+            for (entry in playlist.entries) {
+                entry.localPath?.takeIf { it.isNotBlank() }?.let {
+                    val f = File(it)
+                    f.parentFile?.absolutePath?.let { dirs.add(it) }
+                }
+                val uriStr = entry.localUri ?: entry.videoUrl
+                if (uriStr.startsWith("file://")) {
+                    File(Uri.parse(uriStr).path ?: "").parentFile?.absolutePath?.let { dirs.add(it) }
+                }
+            }
+        }
+        return dirs
     }
 
     // Tautan lama (#17) menyimpan document id tanpa tree root yang bergrant.
