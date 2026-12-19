@@ -228,9 +228,21 @@ class PlaylistActivity : AppCompatActivity() {
     private fun maybeScrollToPlaying(st: PlaybackUiState) {
         val url = st.videoUrl ?: return
         if (url == lastAutoScrolledUrl) return
-        val playlist = currentPlaylist()
-        val idx = playlist.entries.indexOfFirst { it.videoUrl == url }
-        if (idx < 0) return
+        if (searchActive) return
+        var playlist = currentPlaylist()
+        var idx = playlist.entries.indexOfFirst { it.videoUrl == url }
+        if (idx < 0 && PlaylistStore.isPlayAllActive()) {
+            val target = PlaylistStore.playlists(this).firstOrNull { pl ->
+                pl.entries.any { it.videoUrl == url }
+            } ?: return
+            selectedPlaylistId = target.id
+            render()
+            playlist = currentPlaylist()
+            idx = playlist.entries.indexOfFirst { it.videoUrl == url }
+            if (idx < 0) return
+        } else if (idx < 0) {
+            return
+        }
         lastAutoScrolledUrl = url
         val lm = binding.recycler.layoutManager as? LinearLayoutManager ?: return
         val first = lm.findFirstCompletelyVisibleItemPosition()
