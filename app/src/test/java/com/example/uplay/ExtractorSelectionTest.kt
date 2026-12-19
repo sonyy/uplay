@@ -93,17 +93,21 @@ class ExtractorSelectionTest {
     // 7.3: notification transport toggles play/pause on the playing flag
     @Test
     fun transport_playing_showsPauseAction() {
-        val actions = PlaybackNotificationActions.transport(playing = true)
-        assertEquals(4, actions.size)
-        assertEquals(ExoPlaybackService.ACTION_PAUSE, actions[1].action)
+        val actions = PlaybackNotificationActions.transport(playing = true, shuffleEnabled = false)
+        assertEquals(5, actions.size)
         assertEquals(ExoPlaybackService.ACTION_PREV, actions[0].action)
+        assertEquals(ExoPlaybackService.ACTION_PAUSE, actions[1].action)
         assertEquals(ExoPlaybackService.ACTION_NEXT, actions[2].action)
-        assertEquals(ExoPlaybackService.ACTION_STOP, actions[3].action)
+        assertEquals(ExoPlaybackService.ACTION_SHUFFLE, actions[3].action)
+        assertEquals(ExoPlaybackService.ACTION_STOP, actions[4].action)
     }
 
     @Test
     fun transport_paused_showsResumeAction() {
-        val actions = PlaybackNotificationActions.transport(playing = false)
+        val actions = PlaybackNotificationActions.transport(playing = false, shuffleEnabled = false)
+        assertEquals(5, actions.size)
         assertEquals(ExoPlaybackService.ACTION_RESUME, actions[1].action)
+        assertEquals(ExoPlaybackService.ACTION_SHUFFLE, actions[3].action)
+        assertEquals(ExoPlaybackService.ACTION_STOP, actions[4].action)
     }
 }

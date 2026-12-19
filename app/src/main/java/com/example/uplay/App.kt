@@ -11,6 +11,7 @@ class App : Application() {
         installCrashHandler()
         Extractor.init(this)
         clearInitialHistoryOnce()
+        LocalFileSyncObserver.install(this)
     }
 
     private fun installCrashHandler() {
