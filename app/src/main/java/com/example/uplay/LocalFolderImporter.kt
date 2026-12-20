@@ -303,13 +303,7 @@ object LocalFolderImporter {
         if (localPath != null) {
             val f = File(localPath)
             if (f.exists() && f.length() > 0L) return true
-            if (entry.localUri.isNullOrBlank() &&
-                !entry.videoUrl.startsWith("content://") &&
-                !entry.videoUrl.startsWith("file://") &&
-                !entry.videoUrl.startsWith("/")
-            ) {
-                return false
-            }
+            return false
         }
 
         val candidates = linkedSetOf<String>()
@@ -317,7 +311,7 @@ object LocalFolderImporter {
         entry.videoUrl.takeIf { it.startsWith("content://") || it.startsWith("file://") || it.startsWith("/") }?.let { candidates.add(it) }
 
         if (candidates.isEmpty()) {
-            return localPath == null
+            return true
         }
 
         for (uriStr in candidates) {

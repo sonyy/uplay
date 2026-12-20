@@ -33,6 +33,21 @@ object SaveFolder {
     }
 
     /**
+     * Write into a specific SAF tree root, creating nested relative dirs (e.g. "Anime & Japanese").
+     * Returns absolute-like File path when resolvable.
+     */
+    fun writeToTreeRelative(
+        context: Context,
+        treeUri: Uri,
+        relativeDir: String?,
+        src: File,
+        displayName: String,
+        mimeType: String
+    ): File {
+        return writeViaSaf(context, treeUri, src, displayName, mimeType, null, relativeDir)
+    }
+
+    /**
      * Write into a specific playlist's folder tree (folder-linked playlists).
      * Returns the written file's content URI string for the entry's localUri,
      * or a plain path when the tree resolves to a real file.
@@ -55,11 +70,13 @@ object SaveFolder {
         src: File,
         displayName: String,
         mimeType: String,
-        docId: String? = null
+        docId: String? = null,
+        relativeDir: String? = null
     ): File {
         val resolver: ContentResolver = context.contentResolver
-        val root = folderFor(context, treeUri, docId)
+        val base = folderFor(context, treeUri, docId)
             ?: throw IOException("Folder pilihan tidak terbaca")
+        val root = ensureSubDirs(base, relativeDir)
         val safeName = sanitize(displayName)
 
         // unique name: "name (1).ext" if exists
@@ -84,18 +101,33 @@ object SaveFolder {
             val r = docId.substringAfter("primary:", "").trim('/')
             if (r.isBlank()) relativePathOfTree(treeUri) else r
         } else relativePathOfTree(treeUri)
-        val fallbackDir = if (rel.isNullOrBlank()) android.os.Environment.getExternalStorageDirectory()
-            else java.io.File(android.os.Environment.getExternalStorageDirectory(), rel)
-        return localFileForTree(context, treeUri, candidate)
+        val relFull = listOfNotNull(rel?.trim('/')?.takeIf { it.isNotBlank() }, relativeDir?.trim('/')?.takeIf { it.isNotBlank() })
+            .joinToString("/")
+        val fallbackDir = if (relFull.isBlank()) android.os.Environment.getExternalStorageDirectory()
+            else java.io.File(android.os.Environment.getExternalStorageDirectory(), relFull)
+        return localFileForTree(context, treeUri, candidate, relativeDir)
             ?: java.io.File(fallbackDir, candidate)
+    }
+
+    private fun ensureSubDirs(root: DocumentFile, relativeDir: String?): DocumentFile {
+        val rel = relativeDir?.replace('\\', '/')?.trim('/')?.takeIf { it.isNotBlank() } ?: return root
+        var cur = root
+        for (part in rel.split('/')) {
+            val name = part.trim().takeIf { it.isNotEmpty() } ?: continue
+            val existing = cur.findFile(name)
+            cur = if (existing != null && existing.isDirectory) existing
+            else cur.createDirectory(name) ?: throw IOException("Gagal membuat folder: $name")
+        }
+        return cur
     }
 
     // Best-effort physical File for a SAF-created file (for history "open file" action).
     // Falls back to a constructed primary-storage path; the SAF uri contents are authoritative.
-    fun localFileForTree(context: Context, treeUri: Uri, fileName: String): File? {
+    fun localFileForTree(context: Context, treeUri: Uri, fileName: String, relativeDir: String? = null): File? {
         val rel = relativePathOfTree(treeUri) ?: return null
+        val relFull = listOfNotNull(rel.trim('/').takeIf { it.isNotBlank() }, relativeDir?.trim('/')?.takeIf { it.isNotBlank() }).joinToString("/")
         val root = android.os.Environment.getExternalStorageDirectory()
-        val dir = if (rel.isBlank()) root else File(root, rel)
+        val dir = if (relFull.isBlank()) root else File(root, relFull)
         val f = File(dir, fileName)
         return if (f.exists() && f.length() > 0L) f else f
     }

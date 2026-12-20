@@ -182,6 +182,96 @@
                 android:textSize="13sp"
                 android:layout_marginBottom="16dp" />
 
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Impor Playlist dari TXT (YouTube -> MP3)"
+                android:textColor="#E3E3E3"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:layout_marginBottom="8dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@drawable/bg_card"
+                android:padding="16dp"
+                android:layout_marginBottom="16dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="File TXT (format: Folder\\nama lagu.mp3 per baris):"
+                    android:textColor="#A8B0C0"
+                    android:textSize="12sp"
+                    android:layout_marginBottom="4dp" />
+
+                <TextView
+                    android:id="@+id/tvBatchTxtPath"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Belum dipilih"
+                    android:textColor="#E3E3E3"
+                    android:textSize="14sp"
+                    android:layout_marginBottom="8dp" />
+
+                <Button
+                    android:id="@+id/btnPickBatchTxt"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="Pilih File TXT"
+                    android:background="@drawable/bg_button"
+                    android:textColor="#E3E3E3"
+                    android:layout_marginBottom="12dp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Folder tujuan lokal:"
+                    android:textColor="#A8B0C0"
+                    android:textSize="12sp"
+                    android:layout_marginBottom="4dp" />
+
+                <TextView
+                    android:id="@+id/tvBatchDestPath"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Default (lokasi simpan di atas)"
+                    android:textColor="#E3E3E3"
+                    android:textSize="14sp"
+                    android:layout_marginBottom="8dp" />
+
+                <Button
+                    android:id="@+id/btnPickBatchDest"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="Pilih Folder Tujuan"
+                    android:background="@drawable/bg_button"
+                    android:textColor="#E3E3E3"
+                    android:layout_marginBottom="12dp" />
+
+                <Button
+                    android:id="@+id/btnStartBatchImport"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="Mulai Download + Convert MP3"
+                    android:background="@drawable/bg_button"
+                    android:textColor="#E3E3E3" />
+
+                <TextView
+                    android:id="@+id/tvBatchImportStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Status: idle"
+                    android:textColor="#8A93A3"
+                    android:textSize="12sp"
+                    android:layout_marginTop="8dp" />
+            </LinearLayout>
+
             <!-- Google Drive Sync (hidden) -->
             <LinearLayout
                 android:layout_width="match_parent"

@@ -23,6 +23,8 @@ object AudioCache {
             .build()
     }
 
+    fun httpClient(): OkHttpClient = client
+
     private val calls = ConcurrentHashMap<String, Call>()
     private val downloadLocks = ConcurrentHashMap<String, Any>()
 
