@@ -30,6 +30,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var prefs: SharedPreferences
     private var currentUri: Uri? = null
     private var currentPath: String? = null
+    private var batchTxtUri: Uri? = null
+    private var batchDestUri: Uri? = null
 
     companion object {
         private const val PREFS_NAME = "uplay_settings"
@@ -39,6 +41,8 @@ class SettingsActivity : AppCompatActivity() {
         private const val REQUEST_PICK_FOLDER = 1001
         private const val REQUEST_PICK_SYNC_FOLDER = 1002
         private const val REQUEST_GOOGLE_SIGN_IN = 1003
+        private const val REQUEST_PICK_BATCH_TXT = 1004
+        private const val REQUEST_PICK_BATCH_DEST = 1005
 
         fun getSavePathUri(context: Context): Uri? {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -111,6 +115,9 @@ class SettingsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             PlaybackStateHolder.progress.collect { p -> binding.playerPanel.bindProgress(p) }
         }
+        lifecycleScope.launch {
+            TxtBatchImporter.status.collect { st -> renderBatchStatus(st) }
+        }
 
         findViewById<View>(R.id.contentContainer).startAnimation(
             AnimationUtils.loadAnimation(this, R.anim.slide_in_bottom)
@@ -129,6 +136,9 @@ class SettingsActivity : AppCompatActivity() {
     private fun setupClickListeners() {
         binding.btnPickFolder.setOnClickListener { pickFolder() }
         binding.btnClearPath.setOnClickListener { clearCustomPath() }
+        binding.btnPickBatchTxt.setOnClickListener { pickBatchTxt() }
+        binding.btnPickBatchDest.setOnClickListener { pickBatchDest() }
+        binding.btnStartBatchImport.setOnClickListener { startBatchImport() }
     }
 
     // ---- Google Drive sync (#197) ----
@@ -321,6 +331,52 @@ class SettingsActivity : AppCompatActivity() {
         Toast.makeText(this, "Lokasi simpan dikembalikan ke default", Toast.LENGTH_SHORT).show()
     }
 
+    // ---- Batch TXT -> YouTube -> MP3 import ----
+    private fun pickBatchTxt() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "text/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/plain", "text/*", "application/octet-stream"))
+        }
+        startActivityForResult(intent, REQUEST_PICK_BATCH_TXT)
+    }
+
+    private fun pickBatchDest() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, REQUEST_PICK_BATCH_DEST)
+    }
+
+    private fun startBatchImport() {
+        val txt = batchTxtUri
+        if (txt == null) {
+            Toast.makeText(this, "Pilih file TXT dulu", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val st = TxtBatchImporter.status.value
+        if (st.running) {
+            TxtBatchImporter.cancel()
+            Toast.makeText(this, "Membatalkan...", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val dest = batchDestUri
+        if (dest == null) {
+            Toast.makeText(this, "Folder tujuan belum dipilih, pakai lokasi simpan default", Toast.LENGTH_SHORT).show()
+        }
+        TxtBatchImporter.start(this, txt, dest)
+    }
+
+    private fun renderBatchStatus(st: TxtBatchImporter.Status) {
+        binding.tvBatchImportStatus.text = "Status: ${st.message}" + if (st.total > 0) " (${st.done}/${st.total})" else ""
+        binding.btnStartBatchImport.text = if (st.running) "Batalkan" else "Mulai Download + Convert MP3"
+        binding.btnPickBatchTxt.isEnabled = !st.running
+        binding.btnPickBatchDest.isEnabled = !st.running
+        if (st.errors.isNotEmpty() && !st.running) {
+            binding.tvBatchImportStatus.text = binding.tvBatchImportStatus.text.toString() + "\nGagal: ${st.errors.size} (lihat log crash)"
+        }
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQUEST_PICK_FOLDER && resultCode == Activity.RESULT_OK) {
@@ -355,7 +411,34 @@ class SettingsActivity : AppCompatActivity() {
                 showDriveError("Login Google gagal", detail)
             }
             refreshDriveUi()
+        } else if (requestCode == REQUEST_PICK_BATCH_TXT && resultCode == Activity.RESULT_OK) {
+            data?.data?.let { uri ->
+                runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                batchTxtUri = uri
+                val name = getFileDisplayName(uri) ?: uri.lastPathSegment ?: "file.txt"
+                binding.tvBatchTxtPath.text = name
+                Toast.makeText(this, "TXT dipilih: $name", Toast.LENGTH_SHORT).show()
+            }
+        } else if (requestCode == REQUEST_PICK_BATCH_DEST && resultCode == Activity.RESULT_OK) {
+            data?.data?.let { uri ->
+                persistUriPermission(uri)
+                batchDestUri = uri
+                val name = (getFolderDisplayName(uri) ?: uri.lastPathSegment ?: "Folder").removePrefix("primary:").removePrefix("primary").trim(':').ifBlank { "Folder" }
+                binding.tvBatchDestPath.text = name
+                Toast.makeText(this, "Folder tujuan: $name", Toast.LENGTH_SHORT).show()
+            }
         }
+    }
+
+    private fun getFileDisplayName(uri: Uri): String? {
+        return try {
+            contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) cursor.getString(idx) else null
+                } else null
+            }
+        } catch (_: Exception) { null }
     }
 
     private fun persistUriPermission(uri: Uri) {
