@@ -1,11 +1,19 @@
 package com.example.uplay
 
-import java.io.File
-
 object LocalFileSync {
-    fun isLocalEntry(entry: PlaylistEntry): Boolean =
-        entry.videoUrl.startsWith("content://") || entry.videoUrl.startsWith("file://")
+    fun isLocalOnlyEntry(entry: PlaylistEntry): Boolean {
+        val url = entry.videoUrl
+        val isNetwork = url.startsWith("http://") || url.startsWith("https://")
+        val hasLocalRef = !entry.localUri.isNullOrBlank() ||
+            !entry.localPath.isNullOrBlank() ||
+            url.startsWith("content://") ||
+            url.startsWith("file://") ||
+            url.startsWith("/")
+        return hasLocalRef && !isNetwork
+    }
+
+    fun isLocalEntry(entry: PlaylistEntry): Boolean = isLocalOnlyEntry(entry)
 
     fun pruneDeletedLocalEntries(entries: List<PlaylistEntry>, exists: (PlaylistEntry) -> Boolean): List<PlaylistEntry> =
-        entries.filter { !isLocalEntry(it) || exists(it) }
+        entries.filter { !isLocalOnlyEntry(it) || exists(it) }
 }

@@ -270,14 +270,28 @@ object LocalFolderImporter {
     fun syncAllLocalFiles(context: Context): Int {
         var changed = syncLinkedPlaylists(context)
         for (playlist in PlaylistStore.playlists(context)) {
-            val pruned = LocalFileSync.pruneDeletedLocalEntries(playlist.entries) { entry ->
-                localFileExists(context, entry)
-            }
-            if (pruned.size != playlist.entries.size) {
-                changed += if (playlist.id == PlaylistStore.MAIN_ID) {
-                    if (PlaylistStore.replaceEntriesIncludingMain(context, playlist.id, pruned)) 1 else 0
+            var mutated = false
+            val updated = playlist.entries.mapNotNull { entry ->
+                val hasLocalRef = !entry.localUri.isNullOrBlank() ||
+                    !entry.localPath.isNullOrBlank() ||
+                    entry.videoUrl.startsWith("content://") ||
+                    entry.videoUrl.startsWith("file://")
+                if (!hasLocalRef) return@mapNotNull entry
+                if (localFileExists(context, entry)) return@mapNotNull entry
+
+                if (LocalFileSync.isLocalOnlyEntry(entry)) {
+                    mutated = true
+                    null
                 } else {
-                    if (PlaylistStore.replaceEntries(context, playlist.id, pruned)) 1 else 0
+                    mutated = true
+                    entry.copy(localPath = null, localUri = null)
+                }
+            }
+            if (mutated) {
+                changed += if (playlist.id == PlaylistStore.MAIN_ID) {
+                    if (PlaylistStore.replaceEntriesIncludingMain(context, playlist.id, updated)) 1 else 0
+                } else {
+                    if (PlaylistStore.replaceEntries(context, playlist.id, updated)) 1 else 0
                 }
             }
         }
@@ -285,29 +299,58 @@ object LocalFolderImporter {
     }
 
     private fun localFileExists(context: Context, entry: PlaylistEntry): Boolean {
-        entry.localPath?.takeIf { it.isNotBlank() }?.let {
-            val f = File(it)
-            if (!f.exists()) return false
-            if (f.length() == 0L) return false
-            return true
+        val localPath = entry.localPath?.takeIf { it.isNotBlank() }
+        if (localPath != null) {
+            val f = File(localPath)
+            if (f.exists() && f.length() > 0L) return true
+            if (entry.localUri.isNullOrBlank() &&
+                !entry.videoUrl.startsWith("content://") &&
+                !entry.videoUrl.startsWith("file://") &&
+                !entry.videoUrl.startsWith("/")
+            ) {
+                return false
+            }
         }
-        val uriStr = entry.localUri ?: entry.videoUrl
-        return when {
-            uriStr.startsWith("file://") -> {
-                val f = File(Uri.parse(uriStr).path ?: "")
-                f.exists() && f.length() > 0
-            }
-            uriStr.startsWith("content://") -> {
-                try {
-                    val uri = Uri.parse(uriStr)
-                    val afd = context.contentResolver.openAssetFileDescriptor(uri, "r")
-                        ?: return false
-                    afd.use { it.length > 0 }
-                } catch (_: Exception) {
-                    false
+
+        val candidates = linkedSetOf<String>()
+        entry.localUri?.takeIf { it.isNotBlank() }?.let { candidates.add(it) }
+        entry.videoUrl.takeIf { it.startsWith("content://") || it.startsWith("file://") || it.startsWith("/") }?.let { candidates.add(it) }
+
+        if (candidates.isEmpty()) {
+            return localPath == null
+        }
+
+        for (uriStr in candidates) {
+            val exists = when {
+                uriStr.startsWith("file://") -> {
+                    val f = File(Uri.parse(uriStr).path ?: "")
+                    f.exists() && f.length() > 0L
                 }
+                uriStr.startsWith("content://") -> contentUriExists(context, Uri.parse(uriStr))
+                uriStr.startsWith("/") -> {
+                    val f = File(uriStr)
+                    f.exists() && f.length() > 0L
+                }
+                else -> false
             }
-            else -> true
+            if (exists) return true
+        }
+        return false
+    }
+
+    private fun contentUriExists(context: Context, uri: Uri): Boolean {
+        try {
+            context.contentResolver.query(uri, arrayOf("_id"), null, null, null)?.use { c ->
+                if (!c.moveToFirst()) return false
+            }
+        } catch (_: Exception) {
+        }
+        return try {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                stream.read() >= 0
+            } ?: false
+        } catch (_: Exception) {
+            false
         }
     }
 
