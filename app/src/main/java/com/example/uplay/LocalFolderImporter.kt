@@ -270,7 +270,6 @@ object LocalFolderImporter {
     fun syncAllLocalFiles(context: Context): Int {
         var changed = syncLinkedPlaylists(context)
         for (playlist in PlaylistStore.playlists(context)) {
-            if (playlist.sourceUri?.isNotBlank() == true) continue
             val pruned = LocalFileSync.pruneDeletedLocalEntries(playlist.entries) { entry ->
                 localFileExists(context, entry)
             }
@@ -288,17 +287,25 @@ object LocalFolderImporter {
     private fun localFileExists(context: Context, entry: PlaylistEntry): Boolean {
         entry.localPath?.takeIf { it.isNotBlank() }?.let {
             val f = File(it)
-            f.exists() && f.length() > 0
+            if (!f.exists()) return false
+            if (f.length() == 0L) return false
+            return true
         }
         val uriStr = entry.localUri ?: entry.videoUrl
         return when {
-            uriStr.startsWith("file://") -> File(Uri.parse(uriStr).path ?: "").let { f -> f.exists() && f.length() > 0 }
-            uriStr.startsWith("content://") -> try {
-                context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { true } ?: false
-            } catch (e: java.io.FileNotFoundException) {
-                false
-            } catch (e: Exception) {
-                true
+            uriStr.startsWith("file://") -> {
+                val f = File(Uri.parse(uriStr).path ?: "")
+                f.exists() && f.length() > 0
+            }
+            uriStr.startsWith("content://") -> {
+                try {
+                    val uri = Uri.parse(uriStr)
+                    val afd = context.contentResolver.openAssetFileDescriptor(uri, "r")
+                        ?: return false
+                    afd.use { it.length > 0 }
+                } catch (_: Exception) {
+                    false
+                }
             }
             else -> true
         }

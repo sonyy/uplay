@@ -270,6 +270,14 @@ class PlaylistActivity : AppCompatActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { LocalFileSyncObserver.syncNow(this@PlaylistActivity) }
+                .getOrDefault(0)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         PlaylistStore.load(this)
