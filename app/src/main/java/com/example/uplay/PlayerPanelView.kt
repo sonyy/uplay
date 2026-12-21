@@ -82,11 +82,11 @@ class PlayerPanelView @JvmOverloads constructor(
         }
         uploaderView.text = st.uploader
         applyIcon(st)
-        applyShuffleIcon()
+        applyShuffleIcon(st)
     }
 
-    private fun applyShuffleIcon() {
-        val enabled = PlaylistStore.shuffleEnabled()
+    private fun applyShuffleIcon(st: PlaybackUiState) {
+        val enabled = st.shuffle
         shuffleButton.setColorFilter(
             if (enabled) 0xFFE3E3E3.toInt() else 0xFF8A9099.toInt(),
             android.graphics.PorterDuff.Mode.SRC_IN
@@ -173,11 +173,12 @@ class PlayerPanelView @JvmOverloads constructor(
         }
         shuffleButton.setOnClickListener {
             PlaylistStore.setShuffle(context, !PlaylistStore.shuffleEnabled())
-            applyShuffleIcon()
-            if (PlaybackStateHolder.state.value.videoUrl != null) {
+            val current = PlaybackStateHolder.state.value
+            applyShuffleIcon(current.copy(shuffle = PlaylistStore.shuffleEnabled()))
+            if (current.videoUrl != null) {
                 context.startService(
                     android.content.Intent(context, ExoPlaybackService::class.java).apply {
-                        action = ExoPlaybackService.ACTION_REFRESH_SHUFFLE
+                        action = ExoPlaybackService.ACTION_SYNC_SHUFFLE
                     }
                 )
             }

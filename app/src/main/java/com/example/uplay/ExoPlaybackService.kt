@@ -87,7 +87,7 @@ class ExoPlaybackService : Service() {
         const val ACTION_PREV = "com.example.uplay.playback.PREV"
         const val ACTION_STOP = "com.example.uplay.playback.STOP"
         const val ACTION_SHUFFLE = "com.example.uplay.playback.SHUFFLE"
-        const val ACTION_REFRESH_SHUFFLE = "com.example.uplay.playback.REFRESH_SHUFFLE"
+        const val ACTION_SYNC_SHUFFLE = "com.example.uplay.playback.SYNC_SHUFFLE"
         const val ACTION_SEEK = "com.example.uplay.playback.SEEK"
         const val EXTRA_INDEX = "index"
         const val EXTRA_VIDEO_URL = "video_url"
@@ -263,7 +263,7 @@ class ExoPlaybackService : Service() {
                 override fun onSeekTo(pos: Long) { exoPlayer?.seekTo(pos) }
                 override fun onCustomAction(action: String, extras: android.os.Bundle?) {
                     if (action == ACTION_SHUFFLE) {
-                        applyShuffleToggle()
+                        toggleShuffle()
                     } else {
                         @Suppress("DEPRECATION")
                         super.onCustomAction(action, extras)
@@ -374,8 +374,9 @@ class ExoPlaybackService : Service() {
         if (playing) pausePlaybackInternal() else resumePlaybackInternal()
     }
 
-    private fun applyShuffleToggle() {
-        PlaylistStore.setShuffle(applicationContext, !PlaylistStore.shuffleEnabled())
+    private fun toggleShuffle() {
+        val newValue = !PlaylistStore.shuffleEnabled()
+        PlaylistStore.setShuffle(applicationContext, newValue)
         refreshPlaybackUiFromCurrentState()
     }
 
@@ -638,9 +639,9 @@ class ExoPlaybackService : Service() {
                 stopForegroundCompat()
             }
             ACTION_SHUFFLE -> {
-                applyShuffleToggle()
+                toggleShuffle()
             }
-            ACTION_REFRESH_SHUFFLE -> {
+            ACTION_SYNC_SHUFFLE -> {
                 refreshPlaybackUiFromCurrentState()
             }
         }
@@ -934,6 +935,7 @@ class ExoPlaybackService : Service() {
             isLoading = if (isPlaying) false else isLoading,
             isPlaying = isPlaying,
             isPaused = isPaused,
+            shuffle = PlaylistStore.shuffleEnabled(),
             title = resolvedTitle.ifBlank { "Audio" },
             videoUrl = resolvedVideoUrl,
             uploader = entry?.uploader.orEmpty().ifBlank { prev.uploader }
@@ -949,6 +951,7 @@ class ExoPlaybackService : Service() {
             isLoading = false,
             isPlaying = false,
             isPaused = false,
+            shuffle = PlaylistStore.shuffleEnabled(),
             title = resolvedTitle.ifBlank { "Audio" },
             videoUrl = resolvedVideoUrl,
             uploader = entry?.uploader.orEmpty().ifBlank { prev.uploader },
@@ -979,8 +982,8 @@ class ExoPlaybackService : Service() {
             .addCustomAction(
                 PlaybackState.CustomAction.Builder(
                     ACTION_SHUFFLE,
-                    if (PlaylistStore.shuffleEnabled()) "Shuffle aktif" else "Shuffle mati",
-                    if (PlaylistStore.shuffleEnabled()) R.drawable.ic_shuffle else R.drawable.ic_shuffle_off
+                    if (PlaybackStateHolder.state.value.shuffle) "Shuffle aktif" else "Shuffle mati",
+                    if (PlaybackStateHolder.state.value.shuffle) R.drawable.ic_shuffle else R.drawable.ic_shuffle_off
                 ).build()
             )
             .setState(state, positionMs.coerceAtLeast(0L), speed)
@@ -1011,9 +1014,10 @@ class ExoPlaybackService : Service() {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(mainPendingIntent())
 
-        for (action in PlaybackNotificationActions.transport(playing, PlaylistStore.shuffleEnabled())) {
+        val shuffle = PlaybackStateHolder.state.value.shuffle
+        for (action in PlaybackNotificationActions.transport(playing, shuffle)) {
             val iconRes = if (action.action == ExoPlaybackService.ACTION_SHUFFLE) {
-                if (PlaylistStore.shuffleEnabled()) R.drawable.ic_shuffle else R.drawable.ic_shuffle_off
+                if (shuffle) R.drawable.ic_shuffle else R.drawable.ic_shuffle_off
             } else {
                 action.iconRes
             }
