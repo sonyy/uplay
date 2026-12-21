@@ -86,8 +86,6 @@ class ExoPlaybackService : Service() {
         const val ACTION_NEXT = "com.example.uplay.playback.NEXT"
         const val ACTION_PREV = "com.example.uplay.playback.PREV"
         const val ACTION_STOP = "com.example.uplay.playback.STOP"
-        const val ACTION_SHUFFLE = "com.example.uplay.playback.SHUFFLE"
-        const val ACTION_SYNC_SHUFFLE = "com.example.uplay.playback.SYNC_SHUFFLE"
         const val ACTION_SEEK = "com.example.uplay.playback.SEEK"
         const val EXTRA_INDEX = "index"
         const val EXTRA_VIDEO_URL = "video_url"
@@ -262,12 +260,8 @@ class ExoPlaybackService : Service() {
                 override fun onSkipToPrevious() { playPrev() }
                 override fun onSeekTo(pos: Long) { exoPlayer?.seekTo(pos) }
                 override fun onCustomAction(action: String, extras: android.os.Bundle?) {
-                    if (action == ACTION_SHUFFLE) {
-                        toggleShuffle()
-                    } else {
-                        @Suppress("DEPRECATION")
-                        super.onCustomAction(action, extras)
-                    }
+                    @Suppress("DEPRECATION")
+                    super.onCustomAction(action, extras)
                 }
 
                 override fun onStop() {
@@ -372,39 +366,6 @@ class ExoPlaybackService : Service() {
         val player = exoPlayer
         val playing = player != null && (player.isPlaying || (player.playWhenReady && !paused))
         if (playing) pausePlaybackInternal() else resumePlaybackInternal()
-    }
-
-    private fun toggleShuffle() {
-        val newValue = !PlaylistStore.shuffleEnabled()
-        PlaylistStore.setShuffle(applicationContext, newValue)
-        refreshPlaybackUiFromCurrentState()
-    }
-
-    private fun refreshPlaybackUiFromCurrentState() {
-        val st = PlaybackStateHolder.state.value
-        publishState(
-            isLoading = st.isLoading,
-            isPlaying = st.isPlaying,
-            title = st.title,
-            videoUrl = st.videoUrl,
-            isPaused = st.isPaused
-        )
-        val state = playbackStateOrNull()
-        if (state != null) {
-            syncSession(state)
-        } else {
-            val entry = entryForPlayback()
-            if (entry != null) {
-                startForegroundCompat(
-                    buildNotification(
-                        entry,
-                        loading = st.isLoading,
-                        playing = st.isPlaying,
-                        pausedNow = st.isPaused
-                    )
-                )
-            }
-        }
     }
 
     private fun playbackStateOrNull(): Int? = exoPlayer?.playbackState
@@ -637,12 +598,6 @@ class ExoPlaybackService : Service() {
                 stopPlayback()
                 stopSelf()
                 stopForegroundCompat()
-            }
-            ACTION_SHUFFLE -> {
-                toggleShuffle()
-            }
-            ACTION_SYNC_SHUFFLE -> {
-                refreshPlaybackUiFromCurrentState()
             }
         }
         return START_STICKY
@@ -935,7 +890,6 @@ class ExoPlaybackService : Service() {
             isLoading = if (isPlaying) false else isLoading,
             isPlaying = isPlaying,
             isPaused = isPaused,
-            shuffle = PlaylistStore.shuffleEnabled(),
             title = resolvedTitle.ifBlank { "Audio" },
             videoUrl = resolvedVideoUrl,
             uploader = entry?.uploader.orEmpty().ifBlank { prev.uploader }
@@ -951,7 +905,6 @@ class ExoPlaybackService : Service() {
             isLoading = false,
             isPlaying = false,
             isPaused = false,
-            shuffle = PlaylistStore.shuffleEnabled(),
             title = resolvedTitle.ifBlank { "Audio" },
             videoUrl = resolvedVideoUrl,
             uploader = entry?.uploader.orEmpty().ifBlank { prev.uploader },
@@ -979,13 +932,6 @@ class ExoPlaybackService : Service() {
             PlaybackState.ACTION_STOP
         val ps = PlaybackState.Builder()
             .setActions(actions)
-            .addCustomAction(
-                PlaybackState.CustomAction.Builder(
-                    ACTION_SHUFFLE,
-                    if (PlaybackStateHolder.state.value.shuffle) "Shuffle aktif" else "Shuffle mati",
-                    if (PlaybackStateHolder.state.value.shuffle) R.drawable.ic_shuffle else R.drawable.ic_shuffle_off
-                ).build()
-            )
             .setState(state, positionMs.coerceAtLeast(0L), speed)
             .build()
         mediaSession?.setPlaybackState(ps)
@@ -1014,16 +960,10 @@ class ExoPlaybackService : Service() {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(mainPendingIntent())
 
-        val shuffle = PlaybackStateHolder.state.value.shuffle
-        for (action in PlaybackNotificationActions.transport(playing, shuffle)) {
-            val iconRes = if (action.action == ExoPlaybackService.ACTION_SHUFFLE) {
-                if (shuffle) R.drawable.ic_shuffle else R.drawable.ic_shuffle_off
-            } else {
-                action.iconRes
-            }
+        for (action in PlaybackNotificationActions.transport(playing)) {
             builder.addAction(
                 Notification.Action.Builder(
-                    android.graphics.drawable.Icon.createWithResource(this, iconRes),
+                    android.graphics.drawable.Icon.createWithResource(this, action.iconRes),
                     action.title,
                     actionPending(action.action)
                 ).build()

@@ -93,7 +93,6 @@ data class PlaybackUiState(
     val isLoading: Boolean = false,
     val isPlaying: Boolean = false,
     val isPaused: Boolean = false,
-    val shuffle: Boolean = false,
     val title: String = "",
     val videoUrl: String? = null,
     val error: String? = null,
