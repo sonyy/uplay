@@ -1,6 +1,8 @@
 package com.example.uplay
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QueueMathTest {
@@ -30,7 +32,7 @@ class QueueMathTest {
         assertEquals(0, queuePrevIndex(0, 1))
     }
 
-    @Test fun shufflePicksDifferentItemWhenPossible() {
+@Test fun shufflePicksDifferentItemWhenPossible() {
         val random = java.util.Random(7)
         repeat(40) {
             val next = shuffleOtherIndex(2, 5, random)
@@ -39,6 +41,93 @@ class QueueMathTest {
         }
         assertEquals(0, shuffleOtherIndex(0, 1, java.util.Random(1)))
         assertEquals(-1, shuffleOtherIndex(0, 0, java.util.Random(1)))
+    }
+
+    @Test fun shuffleNextNeverRepeatsUntilAllPlayed() {
+        val random = java.util.Random(123)
+        val size = 20
+        var order = buildShuffleCycle(size, random = random)
+        var current = order.first()
+        val played = mutableListOf(current)
+        repeat(size - 1) {
+            val (nextOrder, pos) = shuffleNext(order, current, size, random)
+            order = nextOrder
+            val next = order[pos]
+            played += next
+            assertNotEquals("next must differ from current", current, next)
+            current = next
+        }
+        assertEquals(size.toLong(), played.toSet().size.toLong())
+        assertEquals((0 until size).toSet(), played.toSet())
+    }
+
+    @Test fun shuffleNextWrapDoesNotRepeatLastItem() {
+        val random = java.util.Random(7)
+        val size = 10
+        val order = buildShuffleCycle(size, random = random)
+        val current = order.last()
+        val (newOrder, pos) = shuffleNext(order, current, size, random)
+        assertNotEquals("wrap must not start with the item just played", current, newOrder[pos])
+        assertEquals(0, pos)
+    }
+
+    @Test fun shufflePrevNeverRepeatsUntilAllPlayed() {
+        val random = java.util.Random(99)
+        val size = 15
+        var order = buildShuffleCycle(size, random = random)
+        var current = order.last()
+        val played = mutableListOf(current)
+        repeat(size - 1) {
+            val (nextOrder, pos) = shufflePrev(order, current, size, random)
+            order = nextOrder
+            val prev = order[pos]
+            played += prev
+            assertNotEquals("prev must differ from current", current, prev)
+            current = prev
+        }
+        assertEquals(size.toLong(), played.toSet().size.toLong())
+        assertEquals((0 until size).toSet(), played.toSet())
+    }
+
+    @Test fun buildShuffleCycleIsPermutationAndAvoidsEnds() {
+        val random = java.util.Random(5)
+        val size = 8
+        val cycle = buildShuffleCycle(size, avoidFirst = 3, avoidLast = 5, random = random)
+        assertEquals(size, cycle.toSet().size)
+        assertEquals((0 until size).toSet(), cycle.toSet())
+        assertNotEquals(3, cycle.first())
+        assertNotEquals(5, cycle.last())
+    }
+
+    @Test fun shuffleSingleItemAlwaysItself() {
+        val random = java.util.Random(1)
+        val (order, pos) = shuffleNext(listOf(0), 0, 1, random)
+        assertEquals(0, order[pos])
+        val (pOrder, pPos) = shufflePrev(listOf(0), 0, 1, random)
+        assertEquals(0, pOrder[pPos])
+    }
+
+    @Test fun shuffleNextUnknownCurrentRebuilds() {
+        val random = java.util.Random(3)
+        val size = 6
+        val (order, pos) = shuffleNext(listOf(0, 1, 2), 99, size, random)
+        assertEquals(size, order.size)
+        assertTrue("next must be valid index", order[pos] in 0 until size)
+    }
+
+    @Test fun shuffleCycleSteppingIsCheapPerItem() {
+        val random = java.util.Random(11)
+        val size = 1000
+        var order = buildShuffleCycle(size, random = random)
+        var current = order[0]
+        var wraps = 0
+        repeat(size - 1) {
+            val (nextOrder, pos) = shuffleNext(order, current, size, random)
+            if (nextOrder !== order) wraps++
+            order = nextOrder
+            current = nextOrder[pos]
+        }
+        assertEquals(0L, wraps.toLong())
     }
 
     @Test fun syncedPlaylistDropsDeletedAndKeepsOrder() {
