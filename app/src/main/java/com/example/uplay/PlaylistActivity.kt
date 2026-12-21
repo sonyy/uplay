@@ -1135,7 +1135,6 @@ class PlaylistAdapter(
                 if (e.videoUrl == st.videoUrl) positions.add(i)
             }
         }
-        positions.addAll(lastActivePositions)
         val needs = playbackRowsNeedRefresh(
             prevUrl = prev?.videoUrl,
             nextUrl = st.videoUrl,
