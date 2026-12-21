@@ -1021,7 +1021,7 @@ class ExoPlaybackService : Service() {
             builder.setStyle(
                 Notification.MediaStyle()
                     .setMediaSession(session.sessionToken)
-                    .setShowActionsInCompactView(0, 1, 3)
+                    .setShowActionsInCompactView(0, 1, 2, 3)
             )
         }
         return builder.build()
