@@ -174,6 +174,13 @@ class PlayerPanelView @JvmOverloads constructor(
         shuffleButton.setOnClickListener {
             PlaylistStore.setShuffle(context, !PlaylistStore.shuffleEnabled())
             applyShuffleIcon()
+            if (PlaybackStateHolder.state.value.videoUrl != null) {
+                context.startService(
+                    android.content.Intent(context, ExoPlaybackService::class.java).apply {
+                        action = ExoPlaybackService.ACTION_REFRESH_SHUFFLE
+                    }
+                )
+            }
         }
         findViewById<ImageButton>(R.id.btnPlayerPrev).setOnClickListener {
             AudioStreamPlayerFacade.prev(context)
