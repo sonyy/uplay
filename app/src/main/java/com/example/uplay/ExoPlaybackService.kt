@@ -972,7 +972,7 @@ class ExoPlaybackService : Service() {
                 PlaybackState.CustomAction.Builder(
                     ACTION_SHUFFLE,
                     if (PlaylistStore.shuffleEnabled()) "Shuffle aktif" else "Shuffle mati",
-                    R.drawable.ic_shuffle
+                    if (PlaylistStore.shuffleEnabled()) R.drawable.ic_shuffle else R.drawable.ic_shuffle_off
                 ).build()
             )
             .setState(state, positionMs.coerceAtLeast(0L), speed)
@@ -1004,9 +1004,14 @@ class ExoPlaybackService : Service() {
             .setContentIntent(mainPendingIntent())
 
         for (action in PlaybackNotificationActions.transport(playing, PlaylistStore.shuffleEnabled())) {
+            val iconRes = if (action.action == ExoPlaybackService.ACTION_SHUFFLE) {
+                if (PlaylistStore.shuffleEnabled()) R.drawable.ic_shuffle else R.drawable.ic_shuffle_off
+            } else {
+                action.iconRes
+            }
             builder.addAction(
                 Notification.Action.Builder(
-                    android.graphics.drawable.Icon.createWithResource(this, action.iconRes),
+                    android.graphics.drawable.Icon.createWithResource(this, iconRes),
                     action.title,
                     actionPending(action.action)
                 ).build()
