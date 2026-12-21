@@ -260,6 +260,15 @@ class ExoPlaybackService : Service() {
                 override fun onSkipToNext() { playNext() }
                 override fun onSkipToPrevious() { playPrev() }
                 override fun onSeekTo(pos: Long) { exoPlayer?.seekTo(pos) }
+                override fun onCustomAction(action: String, extras: android.os.Bundle?) {
+                    if (action == ACTION_SHUFFLE) {
+                        PlaylistStore.setShuffle(applicationContext, !PlaylistStore.shuffleEnabled())
+                        playbackStateOrNull()?.let { syncSession(it) }
+                    } else {
+                        @Suppress("DEPRECATION")
+                        super.onCustomAction(action, extras)
+                    }
+                }
                 override fun onStop() {
                     stopPlayback()
                     stopForegroundCompat()
@@ -940,6 +949,13 @@ class ExoPlaybackService : Service() {
             PlaybackState.ACTION_STOP
         val ps = PlaybackState.Builder()
             .setActions(actions)
+            .addCustomAction(
+                PlaybackState.CustomAction.Builder(
+                    ACTION_SHUFFLE,
+                    if (PlaylistStore.shuffleEnabled()) "Shuffle aktif" else "Shuffle mati",
+                    R.drawable.ic_shuffle
+                ).build()
+            )
             .setState(state, positionMs.coerceAtLeast(0L), speed)
             .build()
         mediaSession?.setPlaybackState(ps)
@@ -981,7 +997,7 @@ class ExoPlaybackService : Service() {
             builder.setStyle(
                 Notification.MediaStyle()
                     .setMediaSession(session.sessionToken)
-                    .setShowActionsInCompactView(0, 1, 2, 3)
+                    .setShowActionsInCompactView(0, 1, 3)
             )
         }
         return builder.build()
