@@ -19,8 +19,6 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
-import android.animation.ValueAnimator
-import android.view.animation.LinearInterpolator
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.result.ActivityResultLauncher
@@ -1168,47 +1166,6 @@ class PlaylistAdapter(
         holder.tvTitle.setTextColor(
             if (row != RowPlayback.IDLE) 0xFFE3E3E3.toInt() else 0xFF9E9E9E.toInt()
         )
-        if (row == RowPlayback.PLAYING) {
-            holder.eqBars.visibility = View.VISIBLE
-            startEqFor(holder)
-        } else {
-            stopEqFor(holder)
-            holder.eqBars.visibility = View.GONE
-        }
-    }
-
-    private val eqAnimators = HashMap<VH, ArrayList<ValueAnimator>>()
-
-    private fun eqPhase(holder: VH, bar: View, base: Float, top: Float, durationMs: Long, offsetMs: Long) {
-        val animator = ValueAnimator.ofFloat(base, top, base).apply {
-            duration = durationMs
-            repeatCount = ValueAnimator.INFINITE
-            repeatMode = ValueAnimator.REVERSE
-            interpolator = LinearInterpolator()
-            startDelay = offsetMs % durationMs
-            addUpdateListener { a ->
-                val v = a.animatedValue as Float
-                bar.scaleY = v
-                bar.pivotY = bar.height.toFloat()
-            }
-        }
-        val list = eqAnimators.getOrPut(holder) { ArrayList() }
-        list.add(animator)
-        animator.start()
-    }
-
-    private fun startEqFor(holder: VH) {
-        if (eqAnimators.containsKey(holder)) return
-        eqPhase(holder, holder.eqBar1, 0.35f, 1f, 900L, 0L)
-        eqPhase(holder, holder.eqBar2, 0.5f, 1f, 700L, 240L)
-        eqPhase(holder, holder.eqBar3, 0.3f, 1f, 1100L, 120L)
-    }
-
-    private fun stopEqFor(holder: VH) {
-        eqAnimators.remove(holder)?.forEach { it.cancel() }
-        holder.eqBar1.scaleY = 1f
-        holder.eqBar2.scaleY = 1f
-        holder.eqBar3.scaleY = 1f
     }
 
     /** One drag step: move the item in our own list too, so the next step's
@@ -1235,10 +1192,6 @@ class PlaylistAdapter(
         val btnVideo: ImageButton = view.findViewById(R.id.btnVideo)
         val btnDownload: ImageButton = view.findViewById(R.id.btnDownload)
         val btnAddToPlaylist: ImageButton = view.findViewById(R.id.btnAddToPlaylist)
-        val eqBars: LinearLayout = view.findViewById(R.id.eqBars)
-        val eqBar1: View = view.findViewById(R.id.eqBar1)
-        val eqBar2: View = view.findViewById(R.id.eqBar2)
-        val eqBar3: View = view.findViewById(R.id.eqBar3)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -1258,7 +1211,6 @@ class PlaylistAdapter(
     }
 
     override fun onViewRecycled(holder: VH) {
-        stopEqFor(holder)
         super.onViewRecycled(holder)
     }
 
