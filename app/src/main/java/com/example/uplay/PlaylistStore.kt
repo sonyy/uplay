@@ -178,6 +178,71 @@ fun shuffleOtherIndex(current: Int, size: Int, random: java.util.Random): Int {
     return next
 }
 
+// Permutation of 0 until size; when avoidFirst/avoidLast is set and size > 1 that
+// index is swapped off the matching end so a new cycle does not start/end by
+// repeating the item being left/joined.
+fun buildShuffleCycle(
+    size: Int,
+    avoidFirst: Int? = null,
+    avoidLast: Int? = null,
+    random: java.util.Random
+): List<Int> {
+    if (size <= 0) return emptyList()
+    val indices = MutableList(size) { it }
+    indices.shuffle(random)
+    if (size > 1) {
+        if (avoidFirst != null && indices.first() == avoidFirst) {
+            val j = 1 + random.nextInt(size - 1)
+            val tmp = indices[0]; indices[0] = indices[j]; indices[j] = tmp
+        }
+        if (avoidLast != null && indices.last() == avoidLast) {
+            val j = random.nextInt(size - 1)
+            val tmp = indices[size - 1]; indices[size - 1] = indices[j]; indices[j] = tmp
+        }
+    }
+    return indices
+}
+
+// Advance shuffle one step forward. Returns the (possibly rebuilt) cycle and the
+// position of the NEXT index. The next index differs from [current] when size > 1;
+// a fresh cycle avoiding [current] is built on wrap, so no item repeats until all
+// [size] played. If [current] is not in [order] (queue changed) rebuild avoiding it.
+fun shuffleNext(
+    order: List<Int>,
+    current: Int,
+    size: Int,
+    random: java.util.Random
+): Pair<List<Int>, Int> {
+    if (size <= 0) return emptyList<Int>() to -1
+    if (size == 1) return listOf(0) to 0
+    val curIdx = order.indexOf(current)
+    val base = if (order.size == size && curIdx >= 0) order
+               else buildShuffleCycle(size, avoidFirst = current, random = random)
+    val curPos = base.indexOf(current)
+    val nextPos = curPos + 1
+    return if (nextPos < size) base to nextPos
+    else buildShuffleCycle(size, avoidFirst = current, random = random) to 0
+}
+
+// Advance shuffle one step backward. Symmetric to [shuffleNext]: rebuilds a cycle
+// avoiding [current] at the end on wrap, so the previous index differs too.
+fun shufflePrev(
+    order: List<Int>,
+    current: Int,
+    size: Int,
+    random: java.util.Random
+): Pair<List<Int>, Int> {
+    if (size <= 0) return emptyList<Int>() to -1
+    if (size == 1) return listOf(0) to 0
+    val curIdx = order.indexOf(current)
+    val base = if (order.size == size && curIdx >= 0) order
+               else buildShuffleCycle(size, avoidLast = current, random = random)
+    val curPos = base.indexOf(current)
+    val prevPos = curPos - 1
+    return if (prevPos >= 0) base to prevPos
+    else buildShuffleCycle(size, avoidLast = current, random = random) to size - 1
+}
+
 enum class RowPlayback { PLAYING, PAUSED, LOADING, IDLE }
 
 fun rowPlaybackFor(entryVideoUrl: String, st: PlaybackUiState): RowPlayback {
@@ -512,18 +577,11 @@ object PlaylistStore {
             ensurePlayAllShuffleCycleLocked(context, size, forceNew = false)
             if (shuffleOrder.isEmpty()) return@synchronized -1
             val current = _playAllIndex.value
-            if (shufflePos < 0 || shufflePos !in shuffleOrder.indices || shuffleOrder.getOrNull(shufflePos) != current) {
-                shufflePos = shuffleOrder.indexOf(current).takeIf { it >= 0 } ?: 0
-            }
-            val nextPos = shufflePos + 1
-            if (nextPos >= shuffleOrder.size) {
-                val last = shuffleOrder.lastOrNull() ?: current
-                ensurePlayAllShuffleCycleLocked(context, size, forceNew = true, avoidFirst = last)
-                shufflePos = 0
-            } else {
-                shufflePos = nextPos
-            }
-            val next = shuffleOrder.getOrElse(shufflePos) { current }
+            val (order, pos) = shuffleNext(shuffleOrder, current, size, java.util.Random())
+            shuffleOrder = order
+            shufflePos = pos
+            if (pos < 0) return@synchronized -1
+            val next = order[pos]
             _playAllIndex.value = next
             return@synchronized next
         }
@@ -533,18 +591,13 @@ object PlaylistStore {
         ensureShuffleCycleLocked(context, forceNew = false)
         if (shuffleOrder.isEmpty()) return@synchronized -1
         val current = queueCurrentLocked(context)
-        if (shufflePos < 0 || shufflePos !in shuffleOrder.indices || shuffleOrder.getOrNull(shufflePos) != current) {
-            shufflePos = shuffleOrder.indexOf(current).takeIf { it >= 0 } ?: 0
-        }
-        val nextPos = shufflePos + 1
-        if (nextPos >= shuffleOrder.size) {
-            val last = shuffleOrder.lastOrNull() ?: current
-            ensureShuffleCycleLocked(context, forceNew = true, avoidFirst = last)
-            shufflePos = 0
-        } else {
-            shufflePos = nextPos
-        }
-        shuffleOrder.getOrElse(shufflePos) { current }.also { setCurrentActiveLocked(context, it) }
+        val (order, pos) = shuffleNext(shuffleOrder, current, size, java.util.Random())
+        shuffleOrder = order
+        shufflePos = pos
+        if (pos < 0) return@synchronized -1
+        val next = order[pos]
+        setCurrentActiveLocked(context, next)
+        next
     }
 
     fun queuePrevShuffled(context: Context): Int = synchronized(lock) {
@@ -555,18 +608,11 @@ object PlaylistStore {
             ensurePlayAllShuffleCycleLocked(context, size, forceNew = false)
             if (shuffleOrder.isEmpty()) return@synchronized -1
             val current = _playAllIndex.value
-            if (shufflePos < 0 || shufflePos !in shuffleOrder.indices || shuffleOrder.getOrNull(shufflePos) != current) {
-                shufflePos = shuffleOrder.indexOf(current).takeIf { it >= 0 } ?: 0
-            }
-            val prevPos = shufflePos - 1
-            if (prevPos < 0) {
-                val first = shuffleOrder.firstOrNull() ?: current
-                ensurePlayAllShuffleCycleLocked(context, size, forceNew = true, avoidLast = first)
-                shufflePos = shuffleOrder.lastIndex.coerceAtLeast(0)
-            } else {
-                shufflePos = prevPos
-            }
-            val prev = shuffleOrder.getOrElse(shufflePos) { current }
+            val (order, pos) = shufflePrev(shuffleOrder, current, size, java.util.Random())
+            shuffleOrder = order
+            shufflePos = pos
+            if (pos < 0) return@synchronized -1
+            val prev = order[pos]
             _playAllIndex.value = prev
             return@synchronized prev
         }
@@ -576,26 +622,16 @@ object PlaylistStore {
         ensureShuffleCycleLocked(context, forceNew = false)
         if (shuffleOrder.isEmpty()) return@synchronized -1
         val current = queueCurrentLocked(context)
-        if (shufflePos < 0 || shufflePos !in shuffleOrder.indices || shuffleOrder.getOrNull(shufflePos) != current) {
-            shufflePos = shuffleOrder.indexOf(current).takeIf { it >= 0 } ?: 0
-        }
-        val prevPos = shufflePos - 1
-        if (prevPos < 0) {
-            val first = shuffleOrder.firstOrNull() ?: current
-            ensureShuffleCycleLocked(context, forceNew = true, avoidLast = first)
-            shufflePos = shuffleOrder.lastIndex.coerceAtLeast(0)
-        } else {
-            shufflePos = prevPos
-        }
-        shuffleOrder.getOrElse(shufflePos) { current }.also { setCurrentActiveLocked(context, it) }
+        val (order, pos) = shufflePrev(shuffleOrder, current, size, java.util.Random())
+        shuffleOrder = order
+        shufflePos = pos
+        if (pos < 0) return@synchronized -1
+        val prev = order[pos]
+        setCurrentActiveLocked(context, prev)
+        prev
     }
 
-    private fun ensureShuffleCycleLocked(
-        context: Context,
-        forceNew: Boolean,
-        avoidFirst: Int? = null,
-        avoidLast: Int? = null
-    ) {
+    private fun ensureShuffleCycleLocked(context: Context, forceNew: Boolean) {
         val q = queueLocked(context)
         val size = q.entries.size
         val key = "${_activeFlow.value}|$size|${q.entries.joinToString("|") { it.videoUrl }}"
@@ -605,27 +641,13 @@ object PlaylistStore {
         }
         val needsNew = forceNew || shuffleOrder.size != size || shuffleQueueKey != key
         if (!needsNew) return
-        val indices = MutableList(size) { it }
-        indices.shuffle(java.util.Random())
-        if (avoidFirst != null && indices.size > 1 && indices.first() == avoidFirst) {
-            indices.add(indices.removeAt(0))
-        }
-        if (avoidLast != null && indices.size > 1 && indices.last() == avoidLast) {
-            indices.add(0, indices.removeAt(indices.lastIndex))
-        }
-        shuffleOrder = indices
+        shuffleOrder = buildShuffleCycle(size, random = java.util.Random())
         shuffleQueueKey = key
         val current = queueCurrentLocked(context)
         shufflePos = shuffleOrder.indexOf(current).takeIf { it >= 0 } ?: -1
     }
 
-    private fun ensurePlayAllShuffleCycleLocked(
-        context: Context,
-        size: Int,
-        forceNew: Boolean,
-        avoidFirst: Int? = null,
-        avoidLast: Int? = null
-    ) {
+    private fun ensurePlayAllShuffleCycleLocked(context: Context, size: Int, forceNew: Boolean) {
         val items = _playAllItems.value
         val key = "PLAYALL|$size|${items.joinToString("|") { it.videoUrl }}"
         if (size <= 0) {
@@ -634,15 +656,7 @@ object PlaylistStore {
         }
         val needsNew = forceNew || shuffleOrder.size != size || shuffleQueueKey != key
         if (!needsNew) return
-        val indices = MutableList(size) { it }
-        indices.shuffle(java.util.Random())
-        if (avoidFirst != null && indices.size > 1 && indices.first() == avoidFirst) {
-            indices.add(indices.removeAt(0))
-        }
-        if (avoidLast != null && indices.size > 1 && indices.last() == avoidLast) {
-            indices.add(0, indices.removeAt(indices.lastIndex))
-        }
-        shuffleOrder = indices
+        shuffleOrder = buildShuffleCycle(size, random = java.util.Random())
         shuffleQueueKey = key
         val current = _playAllIndex.value
         shufflePos = shuffleOrder.indexOf(current).takeIf { it >= 0 } ?: -1
