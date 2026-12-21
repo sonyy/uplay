@@ -671,6 +671,32 @@ class ExoPlaybackService : Service() {
             }
             return
         }
+
+        if (entry.videoUrl != null && entry.videoUrl.startsWith("content://")) {
+            val contentUri = Uri.parse(entry.videoUrl)
+            isLocalPlayback = true
+            startForegroundCompat(buildNotification(entry, loading = true, playing = false, pausedNow = false))
+            publishState(isLoading = true, isPlaying = false, title = entry.title, videoUrl = entry.videoUrl)
+            updateMetadata(entry, 0)
+            try {
+                val mediaItem = MediaItem.fromUri(contentUri)
+                        .buildUpon()
+                        .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
+                                .setTitle(entry.title)
+                                .setArtist(entry.uploader)
+                                .build())
+                        .build()
+                exoPlayer?.setMediaItem(mediaItem)
+                exoPlayer?.prepare()
+                exoPlayer?.playWhenReady = true
+            } catch (t: Exception) {
+                CrashLogger.log(appCtx, t, "content uri playback")
+                publishError("Gagal memuat file lokal: ${t.message ?: t.javaClass.simpleName}")
+                stopSelf()
+            }
+            return
+        }
+
         val localPointerFile = LocalFolderImporter.localPathOf(entry)
         if (localPointerFile != null) {
             isLocalPlayback = true
@@ -955,7 +981,7 @@ class ExoPlaybackService : Service() {
             builder.setStyle(
                 Notification.MediaStyle()
                     .setMediaSession(session.sessionToken)
-                    .setShowActionsInCompactView(0, 1, 2)
+                    .setShowActionsInCompactView(0, 1, 2, 3)
             )
         }
         return builder.build()
