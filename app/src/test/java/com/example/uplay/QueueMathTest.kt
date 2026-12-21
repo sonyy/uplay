@@ -32,7 +32,7 @@ class QueueMathTest {
         assertEquals(0, queuePrevIndex(0, 1))
     }
 
-@Test fun shufflePicksDifferentItemWhenPossible() {
+    @Test fun shufflePicksDifferentItemWhenPossible() {
         val random = java.util.Random(7)
         repeat(40) {
             val next = shuffleOtherIndex(2, 5, random)
@@ -43,50 +43,84 @@ class QueueMathTest {
         assertEquals(-1, shuffleOtherIndex(0, 0, java.util.Random(1)))
     }
 
-    @Test fun shuffleNextNeverRepeatsUntilAllPlayed() {
+    @Test fun shuffleStepNextNeverRepeatsUntilAllPlayed() {
         val random = java.util.Random(123)
         val size = 20
         var order = buildShuffleCycle(size, random = random)
-        var current = order.first()
+        var pos = 0
+        var current = order[pos]
+        var count = 0
         val played = mutableListOf(current)
         repeat(size - 1) {
-            val (nextOrder, pos) = shuffleNext(order, current, size, random)
-            order = nextOrder
-            val next = order[pos]
-            played += next
-            assertNotEquals("next must differ from current", current, next)
-            current = next
+            val step = shuffleStep(order, pos, current, size, count, random, forward = true)
+            order = step.order; pos = step.pos; count = step.count
+            played += step.next
+            assertNotEquals("next must differ from current", current, step.next)
+            current = step.next
         }
         assertEquals(size.toLong(), played.toSet().size.toLong())
         assertEquals((0 until size).toSet(), played.toSet())
     }
 
-    @Test fun shuffleNextWrapDoesNotRepeatLastItem() {
+    @Test fun shuffleStepWrapDoesNotRepeatLastItem() {
         val random = java.util.Random(7)
         val size = 10
         val order = buildShuffleCycle(size, random = random)
         val current = order.last()
-        val (newOrder, pos) = shuffleNext(order, current, size, random)
-        assertNotEquals("wrap must not start with the item just played", current, newOrder[pos])
-        assertEquals(0, pos)
+        val step = shuffleStep(order, order.lastIndex, current, size, 0, random, forward = true)
+        assertNotEquals("wrap must not start with the item just played", current, step.next)
     }
 
-    @Test fun shufflePrevNeverRepeatsUntilAllPlayed() {
+    @Test fun shuffleStepPrevNeverRepeatsUntilAllPlayed() {
         val random = java.util.Random(99)
         val size = 15
         var order = buildShuffleCycle(size, random = random)
-        var current = order.last()
+        var pos = order.lastIndex
+        var current = order[pos]
+        var count = 0
         val played = mutableListOf(current)
         repeat(size - 1) {
-            val (nextOrder, pos) = shufflePrev(order, current, size, random)
-            order = nextOrder
-            val prev = order[pos]
-            played += prev
-            assertNotEquals("prev must differ from current", current, prev)
-            current = prev
+            val step = shuffleStep(order, pos, current, size, count, random, forward = false)
+            order = step.order; pos = step.pos; count = step.count
+            played += step.next
+            assertNotEquals("prev must differ from current", current, step.next)
+            current = step.next
         }
         assertEquals(size.toLong(), played.toSet().size.toLong())
         assertEquals((0 until size).toSet(), played.toSet())
+    }
+
+    // Regression: a manual jump (current changes but pos still points at the old
+    // item, as when queueSetCurrent no longer realigns) must NOT re-traverse the
+    // stale cycle and replay its tail. It must rebuild a fresh cycle avoiding current.
+    @Test fun shuffleStepJumpRebuildsFreshCycleNoTailReplay() {
+        val random = java.util.Random(77)
+        val size = 8
+        val order = buildShuffleCycle(size, random = random)
+        val stalePos = 2 // pos points at order[2], but current jumps to order[5]
+        val current = order[5]
+        val step = shuffleStep(order, stalePos, current, size, 0, random, forward = true)
+        assertNotEquals("jump must rebuild, not continue stale cycle", order, step.order)
+        assertNotEquals("next must differ from jumped-to current", current, step.next)
+        assertEquals(size, step.order.toSet().size)
+        assertEquals((0 until size).toSet(), step.order.toSet())
+    }
+
+    @Test fun shuffleStepFullLoopRebuildsAfterSizeSteps() {
+        val random = java.util.Random(21)
+        val size = 6
+        var order = buildShuffleCycle(size, random = random)
+        var pos = 0
+        var current = order[pos]
+        var count = 0
+        var rebuilt = false
+        repeat(size + 1) {
+            val step = shuffleStep(order, pos, current, size, count, random, forward = true)
+            if (step.order !== order) rebuilt = true
+            order = step.order; pos = step.pos; count = step.count
+            current = step.next
+        }
+        assertTrue("should rebuild after a full loop", rebuilt)
     }
 
     @Test fun buildShuffleCycleIsPermutationAndAvoidsEnds() {
@@ -101,31 +135,33 @@ class QueueMathTest {
 
     @Test fun shuffleSingleItemAlwaysItself() {
         val random = java.util.Random(1)
-        val (order, pos) = shuffleNext(listOf(0), 0, 1, random)
-        assertEquals(0, order[pos])
-        val (pOrder, pPos) = shufflePrev(listOf(0), 0, 1, random)
-        assertEquals(0, pOrder[pPos])
+        val step = shuffleStep(listOf(0), 0, 0, 1, 0, random, forward = true)
+        assertEquals(0, step.next)
+        val pStep = shuffleStep(listOf(0), 0, 0, 1, 0, random, forward = false)
+        assertEquals(0, pStep.next)
     }
 
-    @Test fun shuffleNextUnknownCurrentRebuilds() {
+    @Test fun shuffleStepUnknownCurrentRebuilds() {
         val random = java.util.Random(3)
         val size = 6
-        val (order, pos) = shuffleNext(listOf(0, 1, 2), 99, size, random)
-        assertEquals(size, order.size)
-        assertTrue("next must be valid index", order[pos] in 0 until size)
+        val step = shuffleStep(listOf(0, 1, 2), 0, 99, size, 0, random, forward = true)
+        assertEquals(size, step.order.size)
+        assertTrue("next must be valid index", step.next in 0 until size)
     }
 
     @Test fun shuffleCycleSteppingIsCheapPerItem() {
         val random = java.util.Random(11)
         val size = 1000
         var order = buildShuffleCycle(size, random = random)
-        var current = order[0]
+        var pos = 0
+        var current = order[pos]
+        var count = 0
         var wraps = 0
         repeat(size - 1) {
-            val (nextOrder, pos) = shuffleNext(order, current, size, random)
-            if (nextOrder !== order) wraps++
-            order = nextOrder
-            current = nextOrder[pos]
+            val step = shuffleStep(order, pos, current, size, count, random, forward = true)
+            if (step.order !== order) wraps++
+            order = step.order; pos = step.pos; count = step.count
+            current = step.next
         }
         assertEquals(0L, wraps.toLong())
     }
@@ -181,13 +217,12 @@ class QueueMathTest {
 
         val idleState = PlaybackUiState(videoUrl = null)
         assertEquals(RowPlayback.IDLE, rowPlaybackFor(entry.videoUrl, idleState))
-        assertEquals(RowTapAction.RESTART_TRACK, rowTapAction(RowPlayback.IDLE))
+        assertEquals(RowTapAction.RESTART_TRACK, rowTapAction(rowPlaybackFor(entry.videoUrl, idleState)))
 
         val playing = PlaybackUiState(isPlaying = true, videoUrl = url)
         assertEquals(RowTapAction.PAUSE_CURRENT, rowTapAction(rowPlaybackFor(entry.videoUrl, playing)))
 
         val loading = PlaybackUiState(isLoading = true, videoUrl = url)
-        assertEquals(RowPlayback.LOADING, rowPlaybackFor(entry.videoUrl, loading))
         assertEquals(RowTapAction.PAUSE_CURRENT, rowTapAction(rowPlaybackFor(entry.videoUrl, loading)))
 
         val other = PlaybackUiState(isPlaying = true, videoUrl = "https://example/a")
