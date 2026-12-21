@@ -1048,7 +1048,7 @@ class PlaylistAdapter(
         } else {
             currentIndex = newCurrent
             isMain = main
-            if (oldCurrent in items.indices) notifyItemChanged(oldCurrent)
+            if (oldCurrent in items.indices && oldCurrent != newCurrent) notifyItemChanged(oldCurrent)
             if (newCurrent in items.indices && newCurrent != oldCurrent) notifyItemChanged(newCurrent)
         }
     }
@@ -1076,6 +1076,7 @@ class PlaylistAdapter(
         items = newItems
         currentIndex = newCurrent
         isMain = main
+        lastActivePositions = emptySet()
         val diff = androidx.recyclerview.widget.DiffUtil.calculateDiff(object : androidx.recyclerview.widget.DiffUtil.Callback() {
             override fun getOldListSize(): Int = old.size
             override fun getNewListSize(): Int = newItems.size
