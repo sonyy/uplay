@@ -87,6 +87,7 @@ class ExoPlaybackService : Service() {
         const val ACTION_PREV = "com.example.uplay.playback.PREV"
         const val ACTION_STOP = "com.example.uplay.playback.STOP"
         const val ACTION_SHUFFLE = "com.example.uplay.playback.SHUFFLE"
+        const val ACTION_REFRESH_SHUFFLE = "com.example.uplay.playback.REFRESH_SHUFFLE"
         const val ACTION_SEEK = "com.example.uplay.playback.SEEK"
         const val EXTRA_INDEX = "index"
         const val EXTRA_VIDEO_URL = "video_url"
@@ -375,6 +376,10 @@ class ExoPlaybackService : Service() {
 
     private fun applyShuffleToggle() {
         PlaylistStore.setShuffle(applicationContext, !PlaylistStore.shuffleEnabled())
+        refreshPlaybackUiFromCurrentState()
+    }
+
+    private fun refreshPlaybackUiFromCurrentState() {
         val st = PlaybackStateHolder.state.value
         publishState(
             isLoading = st.isLoading,
@@ -634,6 +639,9 @@ class ExoPlaybackService : Service() {
             }
             ACTION_SHUFFLE -> {
                 applyShuffleToggle()
+            }
+            ACTION_REFRESH_SHUFFLE -> {
+                refreshPlaybackUiFromCurrentState()
             }
         }
         return START_STICKY
