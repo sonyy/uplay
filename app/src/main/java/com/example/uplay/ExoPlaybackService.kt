@@ -262,14 +262,14 @@ class ExoPlaybackService : Service() {
                 override fun onSeekTo(pos: Long) { exoPlayer?.seekTo(pos) }
                 override fun onCustomAction(action: String, extras: android.os.Bundle?) {
                     if (action == ACTION_SHUFFLE) {
-                        PlaylistStore.setShuffle(applicationContext, !PlaylistStore.shuffleEnabled())
-                        playbackStateOrNull()?.let { syncSession(it) }
+                        applyShuffleToggle()
                     } else {
                         @Suppress("DEPRECATION")
                         super.onCustomAction(action, extras)
                     }
                 }
-                override fun onStop() {
+
+    override fun onStop() {
                     stopPlayback()
                     stopForegroundCompat()
                     stopSelf()
@@ -371,6 +371,34 @@ class ExoPlaybackService : Service() {
         val player = exoPlayer
         val playing = player != null && (player.isPlaying || (player.playWhenReady && !paused))
         if (playing) pausePlaybackInternal() else resumePlaybackInternal()
+    }
+
+    private fun applyShuffleToggle() {
+        PlaylistStore.setShuffle(applicationContext, !PlaylistStore.shuffleEnabled())
+        val st = PlaybackStateHolder.state.value
+        publishState(
+            isLoading = st.isLoading,
+            isPlaying = st.isPlaying,
+            title = st.title,
+            videoUrl = st.videoUrl,
+            isPaused = st.isPaused
+        )
+        val state = playbackStateOrNull()
+        if (state != null) {
+            syncSession(state)
+        } else {
+            val entry = entryForPlayback()
+            if (entry != null) {
+                startForegroundCompat(
+                    buildNotification(
+                        entry,
+                        loading = st.isLoading,
+                        playing = st.isPlaying,
+                        pausedNow = st.isPaused
+                    )
+                )
+            }
+        }
     }
 
     private fun playbackStateOrNull(): Int? = exoPlayer?.playbackState
@@ -605,16 +633,7 @@ class ExoPlaybackService : Service() {
                 stopForegroundCompat()
             }
             ACTION_SHUFFLE -> {
-                PlaylistStore.setShuffle(applicationContext, !PlaylistStore.shuffleEnabled())
-                val st = PlaybackStateHolder.state.value
-                publishState(
-                    isLoading = st.isLoading,
-                    isPlaying = st.isPlaying,
-                    title = st.title,
-                    videoUrl = st.videoUrl,
-                    isPaused = st.isPaused
-                )
-                playbackStateOrNull()?.let { syncSession(it) }
+                applyShuffleToggle()
             }
         }
         return START_STICKY
