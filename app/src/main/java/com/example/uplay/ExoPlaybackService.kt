@@ -269,7 +269,7 @@ class ExoPlaybackService : Service() {
                     }
                 }
 
-    override fun onStop() {
+                override fun onStop() {
                     stopPlayback()
                     stopForegroundCompat()
                     stopSelf()
