@@ -201,7 +201,7 @@ class PlayerPanelView @JvmOverloads constructor(
         val queue = PlaylistStore.queueEntries(context)
         if (queue.isEmpty()) return
         val idx = PlaylistStore.queueIndex(context).takeIf { it >= 0 } ?: 0
-        AudioStreamPlayerFacade.playFromPlaylist(context, PlaylistStore.activePlaylistId(context), idx)
+        AudioStreamPlayerFacade.playIndex(context, idx)
     }
 
     private fun formatTime(ms: Int): String {
