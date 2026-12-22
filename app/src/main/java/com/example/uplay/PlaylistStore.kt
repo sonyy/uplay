@@ -766,22 +766,30 @@ object PlaylistStore {
 
     fun playFromPlaylist(context: Context, playlistId: String, index: Int): PlaylistEntry? = synchronized(lock) {
         if (!loaded) load(context)
-        exitPlayAll()
         val (main, current, others) = loadLocked(context)
         val entry: PlaylistEntry?
         if (playlistId == MAIN_ID) {
             entry = main.entries.getOrNull(index)
-            if (entry != null) persist(context, main, index, others, MAIN_ID)
         } else {
             val pIdx = others.indexOfFirst { it.id == playlistId }
             if (pIdx < 0) return@synchronized null
-            val p = others[pIdx]
-            entry = p.entries.getOrNull(index)
-            if (entry != null) {
-                others[pIdx] = p.copy(currentIndex = index)
-                persist(context, main, current, others, playlistId)
-            }
+            entry = others[pIdx].entries.getOrNull(index)
         }
+        if (entry == null) return@synchronized null
+
+        if (playlistId == MAIN_ID) {
+            persist(context, main, index, others, MAIN_ID)
+        } else {
+            val pIdx = others.indexOfFirst { it.id == playlistId }
+            others[pIdx] = others[pIdx].copy(currentIndex = index)
+            persist(context, main, current, others, playlistId)
+        }
+
+        val playAll = _playAllItems.value
+        if (playAll.isNotEmpty() && playAll.any { it.videoUrl == entry.videoUrl }) {
+            return@synchronized entry
+        }
+        exitPlayAll()
         entry
     }
 
