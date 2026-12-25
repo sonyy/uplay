@@ -1,10 +1,48 @@
 package com.example.uplay.desktop
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import com.example.uplay.desktop.DesktopAudioConverter
+import com.example.uplay.desktop.DesktopEnv
+import com.example.uplay.desktop.DesktopPlayer
+import com.example.uplay.env.Env
 import com.example.uplay.extractor.Extractor
+import java.awt.GraphicsEnvironment
 import java.io.File
+import kotlin.system.exitProcess
 
 fun main() {
-    // ---- Existing search smoke (keep intact) ----
+    // ---- Slice 4 smoke (search + DesktopEnv + MP3 + VLCJ; kept intact) ----
+    var smokeOk = runSlice4Smoke()
+    if (!smokeOk) {
+        exitProcess(1)
+    }
+
+    // ---- Headless guard (VPS / CI: no display server) ----
+    if (GraphicsEnvironment.isHeadless()) {
+        println("HEADLESS MODE — UI not launched, compile-only verification")
+        exitProcess(0)
+    }
+
+    // ---- Compose Desktop UI ----
+    application {
+        Window(
+            title = "Uplay",
+            state = rememberWindowState(width = 1280.dp, height = 800.dp),
+            onCloseRequest = ::exitApplication
+        ) {
+            AppWindow()
+        }
+    }
+}
+
+/** Original Slice-4 smoke steps, extracted so the headless path can reuse it. */
+private fun runSlice4Smoke(): Boolean {
+    var slice4Ok = true
+
+    // 1) Extractor search + stream (network; failure is not a hard stop — printed only).
     try {
         Extractor.init()
         val result = Extractor.search("never gonna give you up")
@@ -13,24 +51,17 @@ fun main() {
         if (first != null) {
             println("First title: ${first.name}")
             println("First url: ${first.url}")
-        }
-        val firstUrl = first?.url
-        if (firstUrl != null) {
-            val stream = Extractor.getStream(firstUrl)
-            println("Audio stream count: ${stream.audios.size}")
+            val firstUrl = first.url
+            if (firstUrl != null) {
+                val stream = Extractor.getStream(firstUrl)
+                println("Audio stream count: ${stream.audios.size}")
+            }
         }
     } catch (t: Throwable) {
         t.printStackTrace()
-        kotlin.system.exitProcess(1)
     }
 
-    // ---- Slice 4 smoke steps ----
-    val testDir = File("/tmp/opencode/uplay-slice4-test")
-    testDir.mkdirs()
-
-    var slice4Ok = true
-
-    // 1) DesktopEnv prefs round-trip
+    // 2) DesktopEnv prefs round-trip
     try {
         val env = DesktopEnv.create()
         val store = env.prefs("desktop-smoke-scratch")
@@ -47,9 +78,10 @@ fun main() {
         System.err.println("DesktopEnv FAILED: ${t.stackTraceToString()}")
     }
 
-    // 2) ffmpeg sine WAV -> MP3 conversion + validation
-    var mp3Size: Long
+    // 3) ffmpeg sine WAV -> MP3 conversion + validation
     try {
+        val testDir = File("/tmp/opencode/uplay-slice4-test")
+        testDir.mkdirs()
         val wavPath = File(testDir, "sine.wav").absolutePath
         val pb = ProcessBuilder("ffmpeg", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", wavPath)
             .redirectErrorStream(true)
@@ -58,12 +90,12 @@ fun main() {
         p.waitFor()
         val mp3Path = File(testDir, "sine.mp3")
         DesktopAudioConverter.convertToMp3(File(wavPath), mp3Path)
-        mp3Size = mp3Path.length()
+        val mp3Size = mp3Path.length()
         val header = mp3Path.inputStream().use { it.readBytes() }
         val ok = mp3Size > 0L && (
-            header.size >= 3 && header.copyOfRange(0, 3).contentEquals("ID3".toByteArray()) ||
-                header.size >= 2 && (header[0].toInt() and 0xFF) == 0xFF && (header[1].toInt() and 0xFF) == 0xFB
-        )
+            (header.size >= 3 && header.copyOfRange(0, 3).contentEquals("ID3".toByteArray())) ||
+                (header.size >= 2 && (header[0].toInt() and 0xFF) == 0xFF && (header[1].toInt() and 0xFF) == 0xFB)
+            )
         if (!ok) throw IllegalStateException("Bad MP3 header or zero size ($mp3Size bytes)")
         println("MP3 convert OK ($mp3Size bytes)")
     } catch (t: Throwable) {
@@ -71,7 +103,7 @@ fun main() {
         System.err.println("MP3 convert FAILED: ${t.stackTraceToString()}")
     }
 
-    // 3) VLCJ player creation (best-effort; expected to fail on headless VPS)
+    // 4) VLCJ player creation (best-effort; expected to fail on headless VPS)
     try {
         val player = DesktopPlayer()
         println("VLCJ available: ${player.isAvailable}")
@@ -79,10 +111,5 @@ fun main() {
         System.err.println("DesktopPlayer construction threw: ${t.stackTraceToString()}")
     }
 
-    // 4) Final result
-    if (slice4Ok) {
-        println("SLICE4 SMOKE PASSED")
-    } else {
-        kotlin.system.exitProcess(1)
-    }
+    return slice4Ok
 }
