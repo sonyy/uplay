@@ -1,8 +1,10 @@
 package com.example.uplay.desktop
 
 import com.example.uplay.extractor.Extractor
+import java.io.File
 
 fun main() {
+    // ---- Existing search smoke (keep intact) ----
     try {
         Extractor.init()
         val result = Extractor.search("never gonna give you up")
@@ -19,6 +21,68 @@ fun main() {
         }
     } catch (t: Throwable) {
         t.printStackTrace()
+        kotlin.system.exitProcess(1)
+    }
+
+    // ---- Slice 4 smoke steps ----
+    val testDir = File("/tmp/opencode/uplay-slice4-test")
+    testDir.mkdirs()
+
+    var slice4Ok = true
+
+    // 1) DesktopEnv prefs round-trip
+    try {
+        val env = DesktopEnv.create()
+        val store = env.prefs("desktop-smoke-scratch")
+        store.putString("k1", "v1")
+        store.putInt("k2", 42)
+        store.putBoolean("k3", true)
+        val r1 = store.getString("k1", null) == "v1"
+        val r2 = store.getInt("k2", -1) == 42
+        val r3 = store.getBoolean("k3", false) == true
+        if (!(r1 && r2 && r3)) throw IllegalStateException("prefs round-trip mismatch: $r1 $r2 $r3")
+        println("DesktopEnv OK")
+    } catch (t: Throwable) {
+        slice4Ok = false
+        System.err.println("DesktopEnv FAILED: ${t.stackTraceToString()}")
+    }
+
+    // 2) ffmpeg sine WAV -> MP3 conversion + validation
+    var mp3Size: Long
+    try {
+        val wavPath = File(testDir, "sine.wav").absolutePath
+        val pb = ProcessBuilder("ffmpeg", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", wavPath)
+            .redirectErrorStream(true)
+        val p = pb.start()
+        p.inputStream.bufferedReader().readText()
+        p.waitFor()
+        val mp3Path = File(testDir, "sine.mp3")
+        DesktopAudioConverter.convertToMp3(File(wavPath), mp3Path)
+        mp3Size = mp3Path.length()
+        val header = mp3Path.inputStream().use { it.readBytes() }
+        val ok = mp3Size > 0L && (
+            header.size >= 3 && header.copyOfRange(0, 3).contentEquals("ID3".toByteArray()) ||
+                header.size >= 2 && (header[0].toInt() and 0xFF) == 0xFF && (header[1].toInt() and 0xFF) == 0xFB
+        )
+        if (!ok) throw IllegalStateException("Bad MP3 header or zero size ($mp3Size bytes)")
+        println("MP3 convert OK ($mp3Size bytes)")
+    } catch (t: Throwable) {
+        slice4Ok = false
+        System.err.println("MP3 convert FAILED: ${t.stackTraceToString()}")
+    }
+
+    // 3) VLCJ player creation (best-effort; expected to fail on headless VPS)
+    try {
+        val player = DesktopPlayer()
+        println("VLCJ available: ${player.isAvailable}")
+    } catch (t: Throwable) {
+        System.err.println("DesktopPlayer construction threw: ${t.stackTraceToString()}")
+    }
+
+    // 4) Final result
+    if (slice4Ok) {
+        println("SLICE4 SMOKE PASSED")
+    } else {
         kotlin.system.exitProcess(1)
     }
 }
