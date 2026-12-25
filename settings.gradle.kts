@@ -14,4 +14,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Uplay"
-include(":app")
+include(":app", ":shared", ":desktop")

@@ -116,7 +116,7 @@ object TxtBatchImporter {
             return
         }
 
-        Extractor.init(app)
+        Extractor.init()
         val chosen = findBestMatch(item.title)
             ?: throw IllegalStateException("Tidak ditemukan hasil YouTube untuk '${item.title}'")
         val stream = Extractor.getStream(chosen.url)

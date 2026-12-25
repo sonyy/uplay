@@ -1,6 +1,6 @@
 package com.example.uplay
 
-import android.content.Context
+import com.example.uplay.env.Env
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -13,7 +13,7 @@ object AudioCache {
     private const val DIR = "audio_cache"
     // Shared with ExoPlaybackService so streaming and download requests present the same
     // browser-style User-Agent (googlevideo 403s the default OkHttp UA).
-    internal const val USER_AGENT =
+    const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
 
     private val client: OkHttpClient by lazy {
@@ -30,8 +30,8 @@ object AudioCache {
 
     private fun lockFor(videoUrl: String): Any = downloadLocks.getOrPut(videoUrl) { Any() }
 
-    fun dir(context: Context): File {
-        val d = File(context.filesDir, DIR)
+    fun dir(env: Env): File {
+        val d = File(env.paths.filesDir, DIR)
         if (!d.exists()) d.mkdirs()
         return d
     }
@@ -41,13 +41,13 @@ object AudioCache {
         return "${sha1(videoUrl)}.$ext"
     }
 
-    fun fileFor(context: Context, videoUrl: String, formatSuffix: String?): File =
-        File(dir(context), fileName(videoUrl, formatSuffix))
+    fun fileFor(env: Env, videoUrl: String, formatSuffix: String?): File =
+        File(dir(env), fileName(videoUrl, formatSuffix))
 
     private fun isUsable(f: File): Boolean =
         f.exists() && f.length() > 0 && f.canRead()
 
-    internal fun findCachedInDir(dir: File, videoUrl: String, formatSuffix: String?): File? {
+    fun findCachedInDir(dir: File, videoUrl: String, formatSuffix: String?): File? {
         val exact = File(dir, fileName(videoUrl, formatSuffix))
         if (isUsable(exact)) return exact
         val prefix = sha1(videoUrl) + "."
@@ -56,23 +56,23 @@ object AudioCache {
             ?.maxByOrNull { it.lastModified() }
     }
 
-    fun existing(context: Context, entry: PlaylistEntry): File? {
+    fun existing(env: Env, entry: PlaylistEntry): File? {
         entry.localPath?.takeIf { it.isNotBlank() }?.let { p ->
             val f = File(p)
             if (isUsable(f)) return f
         }
-        return findCachedInDir(dir(context), entry.videoUrl, entry.formatSuffix)
+        return findCachedInDir(dir(env), entry.videoUrl, entry.formatSuffix)
     }
 
-    fun isCached(context: Context, entry: PlaylistEntry): Boolean = existing(context, entry) != null
+    fun isCached(env: Env, entry: PlaylistEntry): Boolean = existing(env, entry) != null
 
     // Delete this entry's cached audio file (and any in-flight partial writes) so removing it
     // from the playlist actually frees phone storage.
-    fun delete(context: Context, entry: PlaylistEntry) {
+    fun delete(env: Env, entry: PlaylistEntry) {
         val targets = LinkedHashSet<File>()
         entry.localPath?.takeIf { it.isNotBlank() }?.let { targets.add(File(it)) }
         val prefix = sha1(entry.videoUrl) + "."
-        dir(context).listFiles()?.forEach { f ->
+        dir(env).listFiles()?.forEach { f ->
             if (f.name.startsWith(prefix)) targets.add(f)
         }
         for (f in targets) {
@@ -92,19 +92,19 @@ object AudioCache {
     fun isDownloading(videoUrl: String): Boolean = calls.containsKey(videoUrl)
 
     fun download(
-        context: Context,
+        env: Env,
         videoUrl: String,
         streamUrl: String,
         formatSuffix: String?,
         onProgress: ((downloaded: Long, total: Long) -> Unit)? = null
     ): File? {
-        val dir = dir(context)
+        val dir = dir(env)
         val target = File(dir, fileName(videoUrl, formatSuffix))
         findCachedInDir(dir, videoUrl, formatSuffix)?.let { return it }
         synchronized(lockFor(videoUrl)) {
             findCachedInDir(dir, videoUrl, formatSuffix)?.let { return it }
-            val tmp = File(target.parentFile, target.name + ".part." + System.nanoTime())
-            val req = Request.Builder()
+            val tmp = File(dir, target.name + ".part." + System.nanoTime())
+            val req = okhttp3.Request.Builder()
                 .url(streamUrl)
                 .header("User-Agent", USER_AGENT)
                 .header("Referer", "https://www.youtube.com/")
@@ -162,6 +162,8 @@ object AudioCache {
     }
 
     private const val PROGRESS_INTERVAL_NS = 200_000_000L
+
+    private val DEFAULT_BUFFER_SIZE = 8192
 
     private fun sha1(text: String): String {
         val bytes = MessageDigest.getInstance("SHA-1").digest(text.toByteArray(Charsets.UTF_8))

@@ -1,10 +1,11 @@
 package com.example.uplay
 
-import android.content.Context
+import com.example.uplay.env.Env
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.UUID
 
 data class PlaylistEntry(
@@ -85,23 +86,22 @@ data class NamedPlaylist(
  * null when there is nothing to download (already local or the network is gated off).
  */
 suspend fun downloadAudioIntoPlaylistFolder(
-    context: android.content.Context,
+    env: Env,
     playlistId: String,
     entry: PlaylistEntry
 ): String? {
     if (entry.videoUrl.isBlank()) return null
-    val playlist = PlaylistStore.playlists(context).firstOrNull { it.id == playlistId } ?: return null
-    val app = context.applicationContext
+    val playlist = PlaylistStore.playlists(env).firstOrNull { it.id == playlistId } ?: return null
     val isLocal = !entry.localPath.isNullOrBlank() ||
         !entry.localUri.isNullOrBlank() ||
         entry.videoUrl.startsWith("content://") ||
         entry.videoUrl.startsWith("file://")
-    if (!isLocal && !com.example.uplay.NetworkPolicy.canUseNetwork(context)) return null
+    if (!isLocal && !com.example.uplay.NetworkPolicy.canUseNetwork(env)) return null
     val srcFile: java.io.File? = if (isLocal) {
-        resolveLocalSourceFile(context, entry)
+        resolveLocalSourceFile(env, entry)
     } else {
-        val url = com.example.uplay.AudioPrefetcher.resolveUrlForStreaming(app, entry) ?: return null
-        com.example.uplay.AudioPrefetcher.ensureCached(app, entry.copy(streamUrl = url))
+        val url = com.example.uplay.AudioPrefetcher.resolveUrlForStreaming(env, entry) ?: return null
+        com.example.uplay.AudioPrefetcher.ensureCached(env, entry.copy(streamUrl = url))
     }
     if (srcFile == null || !srcFile.exists() || srcFile.length() <= 0L) return null
     val ext = (entry.formatSuffix?.takeIf { it.isNotBlank() }
@@ -119,21 +119,14 @@ suspend fun downloadAudioIntoPlaylistFolder(
     return when (audioDownloadDestination(playlist)) {
         AudioDownloadDestination.PLAYLIST_FOLDER -> {
             val treeUri = playlist.sourceUri?.takeIf { it.isNotBlank() } ?: return null
-            com.example.uplay.download.SaveFolder.writeToTree(
-                app,
-                android.net.Uri.parse(treeUri),
-                srcFile,
-                "$base.$ext",
-                mime,
-                playlist.sourceDocId
-            )
+            env.saver.writeToTree(treeUri, srcFile, "$base.$ext", mime, playlist.sourceDocId) ?: return null
         }
         AudioDownloadDestination.SETTINGS_LOCATION ->
-            com.example.uplay.download.SaveFolder.write(app, srcFile, "$base.$ext", mime).absolutePath
+            env.saver.write(srcFile, "$base.$ext", mime).absolutePath
     }
 }
 
-private fun resolveLocalSourceFile(context: android.content.Context, entry: PlaylistEntry): java.io.File? {
+private fun resolveLocalSourceFile(env: Env, entry: PlaylistEntry): java.io.File? {
     if (!entry.localPath.isNullOrBlank()) {
         val f = java.io.File(entry.localPath)
         if (f.exists() && f.length() > 0L) return f
@@ -141,17 +134,17 @@ private fun resolveLocalSourceFile(context: android.content.Context, entry: Play
     val uriStr = entry.localUri?.takeIf { it.isNotBlank() }
         ?: entry.videoUrl.takeIf { it.startsWith("content://") || it.startsWith("file://") }
     if (uriStr.isNullOrBlank()) return null
-    val uri = android.net.Uri.parse(uriStr)
-    if (uri.scheme == "file") {
-        val f = java.io.File(uri.path ?: return null)
-        return if (f.exists() && f.length() > 0L) f else null
-    }
     return try {
-        val tmp = java.io.File(context.cacheDir, "add_${kotlin.math.abs(entry.videoUrl.hashCode())}.tmp")
-        context.contentResolver.openInputStream(uri)?.use { inp ->
-            tmp.outputStream().use { out -> inp.copyTo(out) }
-        } ?: return null
-        if (tmp.length() <= 0L) null else tmp
+        if (uriStr.startsWith("file://")) {
+            val f = java.io.File(uriStr.removePrefix("file://"))
+            if (f.exists() && f.length() > 0L) f else null
+        } else {
+            val tmp = java.io.File(env.paths.cacheDir, "add_${kotlin.math.abs(entry.videoUrl.hashCode())}.tmp")
+            env.opener.open(uriStr)?.use { inp ->
+                tmp.outputStream().use { out -> inp.copyTo(out) }
+            } ?: return null
+            if (tmp.length() <= 0L) null else tmp
+        }
     } catch (_: Exception) {
         null
     }
@@ -234,16 +227,6 @@ fun shuffleStep(
 
 enum class RowPlayback { PLAYING, PAUSED, LOADING, IDLE }
 
-fun rowPlaybackFor(entryVideoUrl: String, st: PlaybackUiState): RowPlayback {
-    if (st.videoUrl == null || entryVideoUrl != st.videoUrl) return RowPlayback.IDLE
-    return when {
-        st.isLoading -> RowPlayback.LOADING
-        st.isPlaying -> RowPlayback.PLAYING
-        st.isPaused || st.error != null -> RowPlayback.PAUSED
-        else -> RowPlayback.IDLE
-    }
-}
-
 enum class RowTapAction { RESUME_CURRENT, PAUSE_CURRENT, RESTART_TRACK }
 
 fun rowTapAction(play: RowPlayback): RowTapAction = when (play) {
@@ -260,13 +243,13 @@ fun audioDownloadDestination(playlist: NamedPlaylist): AudioDownloadDestination 
 
 // Which destination an entry's cached file should land in: its first folder-linked
 // playlist if it belongs to one, otherwise the Settings save location.
-internal fun folderLinkedDestinationForEntry(context: android.content.Context, entry: PlaylistEntry): AudioDownloadDestination {
-    val linked = PlaylistStore.playlists(context)
+fun folderLinkedDestinationForEntry(env: Env, entry: PlaylistEntry): AudioDownloadDestination {
+    val linked = PlaylistStore.playlists(env)
         .firstOrNull { pl -> audioDownloadDestination(pl) == AudioDownloadDestination.PLAYLIST_FOLDER && pl.entries.any { it.videoUrl == entry.videoUrl } }
     return if (linked != null) AudioDownloadDestination.PLAYLIST_FOLDER else AudioDownloadDestination.SETTINGS_LOCATION
 }
 // displayed order and playback order agree. Remaps currentIndex to the same entry.
-internal fun sortedEntriesWithRemappedIndex(
+fun sortedEntriesWithRemappedIndex(
     entries: List<PlaylistEntry>,
     currentIndex: Int
 ): Pair<List<PlaylistEntry>, Int> {
@@ -325,8 +308,8 @@ object PlaylistStore {
         }
     }
 
-    private fun readState(context: Context): JSONObject {
-        val prefs = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+    private fun readState(env: Env): JSONObject {
+        val prefs = env.prefs(PREF)
         val raw = prefs.getString(KEY_STATE, null)
         if (raw != null) {
             return runCatching { JSONObject(raw) }.getOrElse { migrateLegacy(prefs) }
@@ -334,7 +317,7 @@ object PlaylistStore {
         return migrateLegacy(prefs)
     }
 
-    private fun migrateLegacy(prefs: android.content.SharedPreferences): JSONObject {
+    private fun migrateLegacy(prefs: com.example.uplay.env.KeyValueStore): JSONObject {
         val arr = JSONArray(prefs.getString(KEY, "[]"))
         val entries = ArrayList<PlaylistEntry>(arr.length())
         for (i in 0 until arr.length()) {
@@ -396,7 +379,7 @@ object PlaylistStore {
 
     // ponytail: queue index lives on each playlist's currentIndex (main's synced to
     // _currentFlow for legacy display). One active id is enough — no playback session object.
-    private fun persist(context: Context, main: NamedPlaylist, current: Int, others: List<NamedPlaylist>, activeId: String = _activeFlow.value) {
+    private fun persist(env: Env, main: NamedPlaylist, current: Int, others: List<NamedPlaylist>, activeId: String = _activeFlow.value) {
         // #152/#155: A-Z by title only when sortMode == "auto". Manual drag
         // sets sortMode = "manual" and preserves the user's order.
         val (sortedMainEntries, remappedMainIndex) = if (main.sortMode == "auto")
@@ -438,9 +421,7 @@ object PlaylistStore {
             put("playlists", othersArr)
             put("activePlaylistId", safeActive)
         }
-        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
-            .putString(KEY_STATE, state.toString())
-            .apply()
+        env.prefs(PREF).putString(KEY_STATE, state.toString())
         _flow.value = sortedMain.entries
         _currentFlow.value = safeMainIndex
         _activeFlow.value = safeActive
@@ -453,58 +434,58 @@ object PlaylistStore {
         loaded = true
     }
 
-    private fun loadLocked(context: Context): Triple<NamedPlaylist, Int, MutableList<NamedPlaylist>> {
+    private fun loadLocked(env: Env): Triple<NamedPlaylist, Int, MutableList<NamedPlaylist>> {
         if (loaded && _playlistsFlow.value.isNotEmpty()) {
             val all = _playlistsFlow.value
             val main = all.firstOrNull { it.id == MAIN_ID } ?: NamedPlaylist(MAIN_ID, MAIN_DEFAULT_NAME, emptyList())
             val others = all.filter { it.id != MAIN_ID }.toMutableList()
             return Triple(main, main.currentIndex, others)
         }
-        val state = readState(context)
+        val state = readState(env)
         val (main, current) = mainFromState(state)
         val others = othersFromState(state)
         _activeFlow.value = activeQueueId(state, main, others)
         return Triple(main, current, others)
     }
 
-    fun load(context: Context) {
+    fun load(env: Env) {
         synchronized(lock) {
-            val (main, current, others) = loadLocked(context)
-            persist(context, main, current, others)
+            val (main, current, others) = loadLocked(env)
+            persist(env, main, current, others)
         }
     }
 
-    fun prime(context: Context) {
-        if (_playlistsFlow.value.isEmpty()) load(context)
+    fun prime(env: Env) {
+        if (_playlistsFlow.value.isEmpty()) load(env)
     }
 
-    fun entries(context: Context): List<PlaylistEntry> = synchronized(lock) {
-        if (!loaded) load(context)
+    fun entries(env: Env): List<PlaylistEntry> = synchronized(lock) {
+        if (!loaded) load(env)
         _flow.value
     }
 
-    fun currentIndex(context: Context): Int = synchronized(lock) {
-        if (!loaded) load(context)
+    fun currentIndex(env: Env): Int = synchronized(lock) {
+        if (!loaded) load(env)
         _currentFlow.value
     }
 
-    fun activePlaylistId(context: Context): String = synchronized(lock) {
-        if (!loaded) load(context)
+    fun activePlaylistId(env: Env): String = synchronized(lock) {
+        if (!loaded) load(env)
         _activeFlow.value
     }
 
     /** Remember which playlist the user is browsing so reopening the screen lands there. */
-    fun setActivePlaylistId(context: Context, playlistId: String) = synchronized(lock) {
-        if (!loaded) load(context)
+    fun setActivePlaylistId(env: Env, playlistId: String) = synchronized(lock) {
+        if (!loaded) load(env)
         if (_activeFlow.value == playlistId) return@synchronized
-        val (main, current, others) = loadLocked(context)
+        val (main, current, others) = loadLocked(env)
         if (playlistId != MAIN_ID && others.none { it.id == playlistId }) return@synchronized
-        persist(context, main, current, others, playlistId)
+        persist(env, main, current, others, playlistId)
         _activeFlow.value = playlistId
     }
 
-    fun findPlaylist(context: Context, playlistId: String): NamedPlaylist? = synchronized(lock) {
-        if (!loaded) load(context)
+    fun findPlaylist(env: Env, playlistId: String): NamedPlaylist? = synchronized(lock) {
+        if (!loaded) load(env)
         _playlistsFlow.value.firstOrNull { it.id == playlistId }
     }
 
@@ -512,8 +493,8 @@ object PlaylistStore {
 
     fun shuffleEnabled(): Boolean = _shuffleFlow.value
 
-    fun startPlayAll(context: Context): Int = synchronized(lock) {
-        if (!loaded) load(context)
+    fun startPlayAll(env: Env): Int = synchronized(lock) {
+        if (!loaded) load(env)
         val combined = LinkedHashMap<String, PlaylistEntry>()
         _playlistsFlow.value.sortedBy { it.id != MAIN_ID }.forEach { pl ->
             pl.entries.forEach { entry ->
@@ -528,7 +509,7 @@ object PlaylistStore {
         val start = if (items.isEmpty()) {
             -1
         } else if (_shuffleFlow.value) {
-            ensurePlayAllShuffleCycleLocked(context, items.size, forceNew = true)
+            ensurePlayAllShuffleCycleLocked(env, items.size, forceNew = true)
             shufflePos = 0
             shuffleOrder.firstOrNull() ?: 0
         } else {
@@ -544,27 +525,27 @@ object PlaylistStore {
         clearShuffleCycleLocked()
     }
 
-    fun setShuffle(context: Context, enabled: Boolean) = synchronized(lock) {
-        if (!loaded) load(context)
+    fun setShuffle(env: Env, enabled: Boolean) = synchronized(lock) {
+        if (!loaded) load(env)
         _shuffleFlow.value = enabled
         if (enabled) {
             val items = _playAllItems.value
             if (items.isNotEmpty()) {
-                ensurePlayAllShuffleCycleLocked(context, items.size, forceNew = true)
+                ensurePlayAllShuffleCycleLocked(env, items.size, forceNew = true)
             } else {
-                ensureShuffleCycleLocked(context, forceNew = true)
+                ensureShuffleCycleLocked(env, forceNew = true)
             }
         } else {
             clearShuffleCycleLocked()
         }
     }
 
-    fun queueNextShuffled(context: Context): Int = synchronized(lock) {
-        if (!loaded) load(context)
+    fun queueNextShuffled(env: Env): Int = synchronized(lock) {
+        if (!loaded) load(env)
         val playAll = _playAllItems.value
         if (playAll.isNotEmpty()) {
             val size = playAll.size
-            ensurePlayAllShuffleCycleLocked(context, size, forceNew = false)
+            ensurePlayAllShuffleCycleLocked(env, size, forceNew = false)
             if (shuffleOrder.isEmpty()) return@synchronized -1
             val current = _playAllIndex.value
             val step = shuffleStep(shuffleOrder, shufflePos, current, size, shuffleCount, java.util.Random(), forward = true)
@@ -573,25 +554,25 @@ object PlaylistStore {
             _playAllIndex.value = step.next
             return@synchronized step.next
         }
-        val q = queueLocked(context)
+        val q = queueLocked(env)
         val size = q.entries.size
         if (size <= 0) return@synchronized -1
-        ensureShuffleCycleLocked(context, forceNew = false)
+        ensureShuffleCycleLocked(env, forceNew = false)
         if (shuffleOrder.isEmpty()) return@synchronized -1
-        val current = queueCurrentLocked(context)
+        val current = queueCurrentLocked(env)
         val step = shuffleStep(shuffleOrder, shufflePos, current, size, shuffleCount, java.util.Random(), forward = true)
         shuffleOrder = step.order; shufflePos = step.pos; shuffleCount = step.count
         if (step.next < 0) return@synchronized -1
-        setCurrentActiveLocked(context, step.next)
+        setCurrentActiveLocked(env, step.next)
         step.next
     }
 
-    fun queuePrevShuffled(context: Context): Int = synchronized(lock) {
-        if (!loaded) load(context)
+    fun queuePrevShuffled(env: Env): Int = synchronized(lock) {
+        if (!loaded) load(env)
         val playAll = _playAllItems.value
         if (playAll.isNotEmpty()) {
             val size = playAll.size
-            ensurePlayAllShuffleCycleLocked(context, size, forceNew = false)
+            ensurePlayAllShuffleCycleLocked(env, size, forceNew = false)
             if (shuffleOrder.isEmpty()) return@synchronized -1
             val current = _playAllIndex.value
             val step = shuffleStep(shuffleOrder, shufflePos, current, size, shuffleCount, java.util.Random(), forward = false)
@@ -600,21 +581,21 @@ object PlaylistStore {
             _playAllIndex.value = step.next
             return@synchronized step.next
         }
-        val q = queueLocked(context)
+        val q = queueLocked(env)
         val size = q.entries.size
         if (size <= 0) return@synchronized -1
-        ensureShuffleCycleLocked(context, forceNew = false)
+        ensureShuffleCycleLocked(env, forceNew = false)
         if (shuffleOrder.isEmpty()) return@synchronized -1
-        val current = queueCurrentLocked(context)
+        val current = queueCurrentLocked(env)
         val step = shuffleStep(shuffleOrder, shufflePos, current, size, shuffleCount, java.util.Random(), forward = false)
         shuffleOrder = step.order; shufflePos = step.pos; shuffleCount = step.count
         if (step.next < 0) return@synchronized -1
-        setCurrentActiveLocked(context, step.next)
+        setCurrentActiveLocked(env, step.next)
         step.next
     }
 
-    private fun ensureShuffleCycleLocked(context: Context, forceNew: Boolean) {
-        val q = queueLocked(context)
+    private fun ensureShuffleCycleLocked(env: Env, forceNew: Boolean) {
+        val q = queueLocked(env)
         val size = q.entries.size
         val key = "${_activeFlow.value}|$size|${q.entries.joinToString("|") { it.videoUrl }}"
         if (size <= 0) {
@@ -626,11 +607,11 @@ object PlaylistStore {
         shuffleOrder = buildShuffleCycle(size, random = java.util.Random())
         shuffleQueueKey = key
         shuffleCount = 0
-        val current = queueCurrentLocked(context)
+        val current = queueCurrentLocked(env)
         shufflePos = shuffleOrder.indexOf(current).takeIf { it >= 0 } ?: -1
     }
 
-    private fun ensurePlayAllShuffleCycleLocked(context: Context, size: Int, forceNew: Boolean) {
+    private fun ensurePlayAllShuffleCycleLocked(env: Env, size: Int, forceNew: Boolean) {
         val items = _playAllItems.value
         val key = "PLAYALL|$size|${items.joinToString("|") { it.videoUrl }}"
         if (size <= 0) {
@@ -653,42 +634,42 @@ object PlaylistStore {
         shuffleQueueKey = ""
     }
 
-    private fun setCurrentActiveLocked(context: Context, index: Int) {
-        val (main, current, others) = loadLocked(context)
+    private fun setCurrentActiveLocked(env: Env, index: Int) {
+        val (main, current, others) = loadLocked(env)
         val activeId = _activeFlow.value
         if (activeId == MAIN_ID) {
-            persist(context, main, index.coerceIn(-1, main.entries.lastIndex), others, activeId)
+            persist(env, main, index.coerceIn(-1, main.entries.lastIndex), others, activeId)
         } else {
             val pIdx = others.indexOfFirst { it.id == activeId }
             if (pIdx >= 0) {
                 val p = others[pIdx]
                 others[pIdx] = p.copy(currentIndex = index.coerceIn(-1, p.entries.lastIndex))
             }
-            persist(context, main, current, others, activeId)
+            persist(env, main, current, others, activeId)
         }
     }
 
-    fun queueEntries(context: Context): List<PlaylistEntry> = synchronized(lock) {
-        if (!loaded) load(context)
-        _playAllItems.value.ifEmpty { queueLocked(context).entries }
+    fun queueEntries(env: Env): List<PlaylistEntry> = synchronized(lock) {
+        if (!loaded) load(env)
+        _playAllItems.value.ifEmpty { queueLocked(env).entries }
     }
 
-    fun queueIndex(context: Context): Int = synchronized(lock) {
-        if (!loaded) load(context)
-        if (_playAllItems.value.isNotEmpty()) _playAllIndex.value else queueCurrentLocked(context)
+    fun queueIndex(env: Env): Int = synchronized(lock) {
+        if (!loaded) load(env)
+        if (_playAllItems.value.isNotEmpty()) _playAllIndex.value else queueCurrentLocked(env)
     }
 
-    fun queueCurrent(context: Context): PlaylistEntry? {
-        val idx = queueIndex(context)
-        val list = queueEntries(context)
+    fun queueCurrent(env: Env): PlaylistEntry? {
+        val idx = queueIndex(env)
+        val list = queueEntries(env)
         return if (idx in list.indices) list[idx] else null
     }
 
-    fun queueIndexOfUrl(context: Context, videoUrl: String): Int =
-        queueEntries(context).indexOfFirst { it.videoUrl == videoUrl }
+    fun queueIndexOfUrl(env: Env, videoUrl: String): Int =
+        queueEntries(env).indexOfFirst { it.videoUrl == videoUrl }
 
-    fun queueNext(context: Context): Int = synchronized(lock) {
-        if (!loaded) load(context)
+    fun queueNext(env: Env): Int = synchronized(lock) {
+        if (!loaded) load(env)
         val items = _playAllItems.value
         if (items.isNotEmpty()) {
             val cur = _playAllIndex.value
@@ -696,11 +677,11 @@ object PlaylistStore {
             _playAllIndex.value = next
             return@synchronized next
         }
-        queueNextIndex(queueCurrentLocked(context), queueLocked(context).entries.size)
+        queueNextIndex(queueCurrentLocked(env), queueLocked(env).entries.size)
     }
 
-    fun queuePrev(context: Context): Int = synchronized(lock) {
-        if (!loaded) load(context)
+    fun queuePrev(env: Env): Int = synchronized(lock) {
+        if (!loaded) load(env)
         val items = _playAllItems.value
         if (items.isNotEmpty()) {
             val cur = _playAllIndex.value
@@ -708,65 +689,65 @@ object PlaylistStore {
             _playAllIndex.value = prev
             return@synchronized prev
         }
-        queuePrevIndex(queueCurrentLocked(context), queueLocked(context).entries.size)
+        queuePrevIndex(queueCurrentLocked(env), queueLocked(env).entries.size)
     }
 
-    fun queueSetCurrent(context: Context, index: Int) = synchronized(lock) {
-        if (!loaded) load(context)
+    fun queueSetCurrent(env: Env, index: Int) = synchronized(lock) {
+        if (!loaded) load(env)
         val playAll = _playAllItems.value
         if (playAll.isNotEmpty()) {
             val clamped = index.coerceIn(-1, playAll.lastIndex)
             _playAllIndex.value = clamped
             return@synchronized
         }
-        val (main, _, others) = loadLocked(context)
+        val (main, _, others) = loadLocked(env)
         val activeId = _activeFlow.value
         if (activeId == MAIN_ID) {
-            persist(context, main, index.coerceIn(-1, main.entries.lastIndex), others, activeId)
+            persist(env, main, index.coerceIn(-1, main.entries.lastIndex), others, activeId)
         } else {
             val pIdx = others.indexOfFirst { it.id == activeId }
             if (pIdx >= 0) {
                 val p = others[pIdx]
                 others[pIdx] = p.copy(currentIndex = index.coerceIn(-1, p.entries.lastIndex))
             }
-            persist(context, main, queueCurrentLocked(context), others, activeId)
+            persist(env, main, queueCurrentLocked(env), others, activeId)
         }
     }
 
-    private fun queueLocked(context: Context): NamedPlaylist {
+    private fun queueLocked(env: Env): NamedPlaylist {
         val all = _playlistsFlow.value
         return all.firstOrNull { it.id == _activeFlow.value }
             ?: all.firstOrNull { it.id == MAIN_ID }
             ?: NamedPlaylist(MAIN_ID, MAIN_DEFAULT_NAME, emptyList())
     }
 
-    private fun queueCurrentLocked(context: Context): Int {
-        val q = queueLocked(context)
+    private fun queueCurrentLocked(env: Env): Int {
+        val q = queueLocked(env)
         return q.currentIndex.coerceIn(-1, q.entries.lastIndex)
     }
 
-    fun current(context: Context): PlaylistEntry? {
-        val idx = currentIndex(context)
-        val list = entries(context)
+    fun current(env: Env): PlaylistEntry? {
+        val idx = currentIndex(env)
+        val list = entries(env)
         return if (idx in list.indices) list[idx] else null
     }
 
-    fun playlists(context: Context): List<NamedPlaylist> = synchronized(lock) {
-        if (!loaded) load(context)
+    fun playlists(env: Env): List<NamedPlaylist> = synchronized(lock) {
+        if (!loaded) load(env)
         // Every playlist list in the app is A-Z; sort once at the source so no
         // caller can accidentally show creation order.
         _playlistsFlow.value.sortedBy { it.name.lowercase(java.util.Locale.getDefault()) }
     }
 
-    fun mainPlaylist(context: Context): NamedPlaylist = synchronized(lock) {
-        if (!loaded) load(context)
+    fun mainPlaylist(env: Env): NamedPlaylist = synchronized(lock) {
+        if (!loaded) load(env)
         _playlistsFlow.value.firstOrNull { it.id == MAIN_ID }
             ?: NamedPlaylist(MAIN_ID, MAIN_DEFAULT_NAME, _flow.value)
     }
 
-    fun playFromPlaylist(context: Context, playlistId: String, index: Int): PlaylistEntry? = synchronized(lock) {
-        if (!loaded) load(context)
-        val (main, current, others) = loadLocked(context)
+    fun playFromPlaylist(env: Env, playlistId: String, index: Int): PlaylistEntry? = synchronized(lock) {
+        if (!loaded) load(env)
+        val (main, current, others) = loadLocked(env)
         val entry: PlaylistEntry?
         if (playlistId == MAIN_ID) {
             entry = main.entries.getOrNull(index)
@@ -778,11 +759,11 @@ object PlaylistStore {
         if (entry == null) return@synchronized null
 
         if (playlistId == MAIN_ID) {
-            persist(context, main, index, others, MAIN_ID)
+            persist(env, main, index, others, MAIN_ID)
         } else {
             val pIdx = others.indexOfFirst { it.id == playlistId }
             others[pIdx] = others[pIdx].copy(currentIndex = index)
-            persist(context, main, current, others, playlistId)
+            persist(env, main, current, others, playlistId)
         }
 
         val playAll = _playAllItems.value
@@ -793,21 +774,21 @@ object PlaylistStore {
         entry
     }
 
-    fun playUrlFromPlaylist(context: Context, playlistId: String, videoUrl: String): PlaylistEntry? = synchronized(lock) {
-        if (!loaded) load(context)
+    fun playUrlFromPlaylist(env: Env, playlistId: String, videoUrl: String): PlaylistEntry? = synchronized(lock) {
+        if (!loaded) load(env)
         val p = _playlistsFlow.value.firstOrNull { it.id == playlistId } ?: return@synchronized null
         val idx = p.entries.indexOfFirst { it.videoUrl == videoUrl }
         if (idx < 0) return@synchronized null
-        playFromPlaylist(context, playlistId, idx)
+        playFromPlaylist(env, playlistId, idx)
     }
 
-    fun add(context: Context, entry: PlaylistEntry): Int = synchronized(lock) {
-        addToPlaylistLocked(context, MAIN_ID, entry)
+    fun add(env: Env, entry: PlaylistEntry): Int = synchronized(lock) {
+        addToPlaylistLocked(env, MAIN_ID, entry)
     }
 
-    fun addOrReplace(context: Context, entry: PlaylistEntry): Int = synchronized(lock) {
+    fun addOrReplace(env: Env, entry: PlaylistEntry): Int = synchronized(lock) {
         exitPlayAll()
-        val (main, current, others) = loadLocked(context)
+        val (main, current, others) = loadLocked(env)
         val list = main.entries.toMutableList()
         val existingIdx = list.indexOfFirst { it.videoUrl == entry.videoUrl }
         val idx: Int
@@ -826,44 +807,44 @@ object PlaylistStore {
             list.add(entry)
             idx = list.lastIndex
         }
-        persist(context, main.copy(entries = list), idx, others, MAIN_ID)
+        persist(env, main.copy(entries = list), idx, others, MAIN_ID)
         idx
     }
 
-    fun removeAt(context: Context, index: Int): Boolean = synchronized(lock) {
-        removeFromPlaylistLocked(context, MAIN_ID, index).first
+    fun removeAt(env: Env, index: Int): Boolean = synchronized(lock) {
+        removeFromPlaylistLocked(env, MAIN_ID, index).first
     }
 
-    fun clear(context: Context) = synchronized(lock) {
-        val (_, _, others) = loadLocked(context)
-        persist(context, NamedPlaylist(MAIN_ID, mainPlaylist(context).name, emptyList()), -1, others)
+    fun clear(env: Env) = synchronized(lock) {
+        val (_, _, others) = loadLocked(env)
+        persist(env, NamedPlaylist(MAIN_ID, mainPlaylist(env).name, emptyList()), -1, others)
     }
 
-    fun move(context: Context, from: Int, to: Int) = synchronized(lock) {
-        moveInPlaylistLocked(context, MAIN_ID, from, to)
+    fun move(env: Env, from: Int, to: Int) = synchronized(lock) {
+        moveInPlaylistLocked(env, MAIN_ID, from, to)
     }
 
-    fun setCurrent(context: Context, index: Int) = synchronized(lock) {
-        val (main, _, others) = loadLocked(context)
-        persist(context, main, index.coerceIn(-1, main.entries.lastIndex), others)
+    fun setCurrent(env: Env, index: Int) = synchronized(lock) {
+        val (main, _, others) = loadLocked(env)
+        persist(env, main, index.coerceIn(-1, main.entries.lastIndex), others)
     }
 
-    fun updateStreamUrl(context: Context, videoUrl: String, streamUrl: String, locale: String?, trackType: String?, formatSuffix: String? = null) = synchronized(lock) {
-        val (main, current, others) = loadLocked(context)
+    fun updateStreamUrl(env: Env, videoUrl: String, streamUrl: String, locale: String?, trackType: String?, formatSuffix: String? = null) = synchronized(lock) {
+        val (main, current, others) = loadLocked(env)
         val changedMain = updateEntry(main, videoUrl) {
             it.copy(streamUrl = streamUrl, locale = locale, trackType = trackType, formatSuffix = formatSuffix ?: it.formatSuffix)
         }
         val changedOthers = others.map { pl -> updateEntry(pl, videoUrl) {
             it.copy(streamUrl = streamUrl, locale = locale, trackType = trackType, formatSuffix = formatSuffix ?: it.formatSuffix)
         } }.toMutableList()
-        persist(context, changedMain, current, changedOthers)
+        persist(env, changedMain, current, changedOthers)
     }
 
-    fun updateLocalPath(context: Context, videoUrl: String, localPath: String) = synchronized(lock) {
-        val (main, current, others) = loadLocked(context)
+    fun updateLocalPath(env: Env, videoUrl: String, localPath: String) = synchronized(lock) {
+        val (main, current, others) = loadLocked(env)
         val changedMain = updateEntry(main, videoUrl) { it.copy(localPath = localPath) }
         val changedOthers = others.map { pl -> updateEntry(pl, videoUrl) { it.copy(localPath = localPath) } }.toMutableList()
-        persist(context, changedMain, current, changedOthers)
+        persist(env, changedMain, current, changedOthers)
     }
 
     private fun updateEntry(playlist: NamedPlaylist, videoUrl: String, transform: (PlaylistEntry) -> PlaylistEntry): NamedPlaylist {
@@ -874,25 +855,25 @@ object PlaylistStore {
         return playlist.copy(entries = list)
     }
 
-    fun nextIndex(context: Context): Int = queueNext(context)
+    fun nextIndex(env: Env): Int = queueNext(env)
 
-    fun prevIndex(context: Context): Int = queuePrev(context)
+    fun prevIndex(env: Env): Int = queuePrev(env)
 
-    fun createPlaylist(context: Context, name: String): NamedPlaylist = synchronized(lock) {
-        val (main, current, others) = loadLocked(context)
+    fun createPlaylist(env: Env, name: String): NamedPlaylist = synchronized(lock) {
+        val (main, current, others) = loadLocked(env)
         val created = NamedPlaylist(UUID.randomUUID().toString(), name.ifBlank { "Playlist" }, emptyList())
         others.add(created)
-        persist(context, main, current, others)
+        persist(env, main, current, others)
         created
     }
 
     fun createLinkedPlaylist(
-        context: Context,
+        env: Env,
         name: String,
         sourceUri: String,
         sourceDocId: String? = null
     ): NamedPlaylist = synchronized(lock) {
-        val (main, current, others) = loadLocked(context)
+        val (main, current, others) = loadLocked(env)
         val created = NamedPlaylist(
             UUID.randomUUID().toString(),
             name.ifBlank { "Playlist" },
@@ -901,50 +882,27 @@ object PlaylistStore {
             sourceDocId = sourceDocId
         )
         others.add(created)
-        persist(context, main, current, others)
+        persist(env, main, current, others)
         created
     }
 
-    // Bulk import: one state load + one persist for the whole tree. The per-entry
-    // addToPlaylistLocked path re-reads every playlist on each call, which made a
-    // large folder import O(entries x playlists) JSON parses.
-    fun createLinkedPlaylists(context: Context, plans: List<ImportPlaylistPlan>, sourceUri: String): Int = synchronized(lock) {
-        if (plans.isEmpty()) return@synchronized 0
-        val (main, current, others) = loadLocked(context)
-        var count = 0
-        for (plan in plans) {
-            others.add(
-                NamedPlaylist(
-                    UUID.randomUUID().toString(),
-                    plan.name.ifBlank { "Playlist" },
-                    plan.entries,
-                    sourceUri = sourceUri,
-                    sourceDocId = plan.folderId?.takeIf { it.isNotBlank() }
-                )
-            )
-            count += plan.entries.size
-        }
-        persist(context, main, current, others)
-        count
-    }
-
-    fun replaceEntries(context: Context, playlistId: String, entries: List<PlaylistEntry>): Boolean = synchronized(lock) {
-        val (main, current, others) = loadLocked(context)
+    fun replaceEntries(env: Env, playlistId: String, entries: List<PlaylistEntry>): Boolean = synchronized(lock) {
+        val (main, current, others) = loadLocked(env)
         val idx = others.indexOfFirst { it.id == playlistId }
         if (idx < 0) return@synchronized false
         val newIndex = entries.indexOfFirst { it.videoUrl == others[idx].entries.getOrNull(others[idx].currentIndex)?.videoUrl }
             .takeIf { it >= 0 } ?: others[idx].currentIndex.coerceIn(-1, entries.lastIndex)
         others[idx] = others[idx].copy(entries = entries, currentIndex = newIndex)
-        persist(context, main, current, others)
+        persist(env, main, current, others)
         true
     }
 
-    fun replaceEntriesIncludingMain(context: Context, playlistId: String, entries: List<PlaylistEntry>): Boolean = synchronized(lock) {
-        val (main, current, others) = loadLocked(context)
+    fun replaceEntriesIncludingMain(env: Env, playlistId: String, entries: List<PlaylistEntry>): Boolean = synchronized(lock) {
+        val (main, current, others) = loadLocked(env)
         if (playlistId == MAIN_ID) {
             val newIndex = entries.indexOfFirst { it.videoUrl == main.entries.getOrNull(main.currentIndex)?.videoUrl }
                 .takeIf { it >= 0 } ?: main.currentIndex.coerceIn(-1, entries.lastIndex)
-            persist(context, main.copy(entries = entries), newIndex, others)
+            persist(env, main.copy(entries = entries), newIndex, others)
             return true
         }
         val idx = others.indexOfFirst { it.id == playlistId }
@@ -952,68 +910,68 @@ object PlaylistStore {
         val newIndex = entries.indexOfFirst { it.videoUrl == others[idx].entries.getOrNull(others[idx].currentIndex)?.videoUrl }
             .takeIf { it >= 0 } ?: others[idx].currentIndex.coerceIn(-1, entries.lastIndex)
         others[idx] = others[idx].copy(entries = entries, currentIndex = newIndex)
-        persist(context, main, current, others)
+        persist(env, main, current, others)
         true
     }
 
     fun relinkSource(
-        context: Context,
+        env: Env,
         playlistId: String,
         sourceUri: String,
         sourceDocId: String?
     ): Boolean = synchronized(lock) {
-        val (main, current, others) = loadLocked(context)
+        val (main, current, others) = loadLocked(env)
         val idx = others.indexOfFirst { it.id == playlistId }
         if (idx < 0) return@synchronized false
         others[idx] = others[idx].copy(sourceUri = sourceUri, sourceDocId = sourceDocId)
-        persist(context, main, current, others)
+        persist(env, main, current, others)
         true
     }
 
-    fun renamePlaylist(context: Context, playlistId: String, newName: String): Boolean = synchronized(lock) {
-        val (main, current, others) = loadLocked(context)
+    fun renamePlaylist(env: Env, playlistId: String, newName: String): Boolean = synchronized(lock) {
+        val (main, current, others) = loadLocked(env)
         val safeName = newName.ifBlank { return@synchronized false }
         if (playlistId == MAIN_ID) {
             val archived = NamedPlaylist(UUID.randomUUID().toString(), safeName, main.entries)
             val keptOthers = others.filter { it.id != main.id }.toMutableList()
             val newMain = NamedPlaylist(MAIN_ID, MAIN_DEFAULT_NAME, emptyList())
             keptOthers.add(0, archived)
-            persist(context, newMain, -1, keptOthers)
+            persist(env, newMain, -1, keptOthers)
             return@synchronized true
         }
         val idx = others.indexOfFirst { it.id == playlistId }
         if (idx < 0) return@synchronized false
         others[idx] = others[idx].copy(name = safeName)
-        persist(context, main, current, others)
+        persist(env, main, current, others)
         true
     }
 
-    fun deletePlaylist(context: Context, playlistId: String): Boolean = synchronized(lock) {
+    fun deletePlaylist(env: Env, playlistId: String): Boolean = synchronized(lock) {
         if (playlistId == MAIN_ID) {
-            clear(context)
+            clear(env)
             return true
         }
-        val (main, current, others) = loadLocked(context)
+        val (main, current, others) = loadLocked(env)
         val removed = others.removeAll { it.id == playlistId }
         if (removed) {
             val active = if (_activeFlow.value == playlistId) MAIN_ID else _activeFlow.value
-            persist(context, main, current, others, active)
+            persist(env, main, current, others, active)
         }
         removed
     }
 
-    fun addToPlaylist(context: Context, playlistId: String, entry: PlaylistEntry): Int = synchronized(lock) {
-        addToPlaylistLocked(context, playlistId, entry)
+    fun addToPlaylist(env: Env, playlistId: String, entry: PlaylistEntry): Int = synchronized(lock) {
+        addToPlaylistLocked(env, playlistId, entry)
     }
 
-    fun addManyToPlaylist(context: Context, playlistId: String, entries: List<PlaylistEntry>): Int = synchronized(lock) {
+    fun addManyToPlaylist(env: Env, playlistId: String, entries: List<PlaylistEntry>): Int = synchronized(lock) {
         if (entries.isEmpty()) return@synchronized 0
-        entries.forEach { addToPlaylistLocked(context, playlistId, it) }
+        entries.forEach { addToPlaylistLocked(env, playlistId, it) }
         entries.size
     }
 
-    fun upsertLocalDownload(context: Context, entry: PlaylistEntry) = synchronized(lock) {
-        val (main, current, others) = loadLocked(context)
+    fun upsertLocalDownload(env: Env, entry: PlaylistEntry) = synchronized(lock) {
+        val (main, current, others) = loadLocked(env)
         val existingIdx = main.entries.indexOfFirst { it.videoUrl == entry.videoUrl }
         val merged = if (existingIdx >= 0) {
             mergeEntry(main.entries[existingIdx], entry)
@@ -1025,11 +983,11 @@ object PlaylistStore {
         } else {
             main.entries + merged
         })
-        persist(context, m, current, others)
+        persist(env, m, current, others)
     }
 
-    private fun addToPlaylistLocked(context: Context, playlistId: String, entry: PlaylistEntry): Int {
-        val (main, current, others) = loadLocked(context)
+    private fun addToPlaylistLocked(env: Env, playlistId: String, entry: PlaylistEntry): Int {
+        val (main, current, others) = loadLocked(env)
         if (playlistId == MAIN_ID) {
             val list = main.entries.toMutableList()
             val existingIdx = list.indexOfFirst { it.videoUrl == entry.videoUrl }
@@ -1042,7 +1000,7 @@ object PlaylistStore {
                 list.add(entry)
                 list.lastIndex
             }
-            persist(context, main.copy(entries = list), current, others)
+            persist(env, main.copy(entries = list), current, others)
             return idx
         }
         val pIdx = others.indexOfFirst { it.id == playlistId }
@@ -1058,16 +1016,16 @@ object PlaylistStore {
             list.lastIndex
         }
         others[pIdx] = others[pIdx].copy(entries = list)
-        persist(context, main, current, others)
+        persist(env, main, current, others)
         return idx
     }
 
-    fun removeFromPlaylist(context: Context, playlistId: String, index: Int): Pair<Boolean, PlaylistEntry?> = synchronized(lock) {
-        removeFromPlaylistLocked(context, playlistId, index)
+    fun removeFromPlaylist(env: Env, playlistId: String, index: Int): Pair<Boolean, PlaylistEntry?> = synchronized(lock) {
+        removeFromPlaylistLocked(env, playlistId, index)
     }
 
-    private fun removeFromPlaylistLocked(context: Context, playlistId: String, index: Int): Pair<Boolean, PlaylistEntry?> {
-        val (main, current, others) = loadLocked(context)
+    private fun removeFromPlaylistLocked(env: Env, playlistId: String, index: Int): Pair<Boolean, PlaylistEntry?> {
+        val (main, current, others) = loadLocked(env)
         if (playlistId == MAIN_ID) {
             val list = main.entries.toMutableList()
             if (index !in list.indices) return false to null
@@ -1079,7 +1037,7 @@ object PlaylistStore {
                 index == cur -> minOf(cur, list.lastIndex)
                 else -> cur
             }
-            persist(context, main.copy(entries = list), cur, others)
+            persist(env, main.copy(entries = list), cur, others)
             return true to removed
         }
         val pIdx = others.indexOfFirst { it.id == playlistId }
@@ -1096,16 +1054,16 @@ object PlaylistStore {
             else -> cur
         }
         others[pIdx] = p.copy(entries = list, currentIndex = cur)
-        persist(context, main, current, others)
+        persist(env, main, current, others)
         return true to removed
     }
 
-    fun moveInPlaylist(context: Context, playlistId: String, from: Int, to: Int) = synchronized(lock) {
-        moveInPlaylistLocked(context, playlistId, from, to)
+    fun moveInPlaylist(env: Env, playlistId: String, from: Int, to: Int) = synchronized(lock) {
+        moveInPlaylistLocked(env, playlistId, from, to)
     }
 
-    private fun moveInPlaylistLocked(context: Context, playlistId: String, from: Int, to: Int) {
-        val (main, current, others) = loadLocked(context)
+    private fun moveInPlaylistLocked(env: Env, playlistId: String, from: Int, to: Int) {
+        val (main, current, others) = loadLocked(env)
         if (playlistId == MAIN_ID) {
             val list = main.entries.toMutableList()
             if (from !in list.indices || to !in list.indices) return
@@ -1117,7 +1075,7 @@ object PlaylistStore {
                 in minOf(from, to)..maxOf(from, to) -> if (from < to) cur - 1 else cur + 1
                 else -> cur
             }
-            persist(context, main.copy(entries = list, sortMode = "manual"), cur, others)
+            persist(env, main.copy(entries = list, sortMode = "manual"), cur, others)
             return
         }
         val pIdx = others.indexOfFirst { it.id == playlistId }
@@ -1134,15 +1092,15 @@ object PlaylistStore {
             else -> cur
         }
         others[pIdx] = p.copy(entries = list, currentIndex = cur, sortMode = "manual")
-        persist(context, main, current, others)
+        persist(env, main, current, others)
     }
 
-    fun snapshotPlaylist(context: Context, playlistId: String): NamedPlaylist? = synchronized(lock) {
-        playlists(context).firstOrNull { it.id == playlistId }
+    fun snapshotPlaylist(env: Env, playlistId: String): NamedPlaylist? = synchronized(lock) {
+        playlists(env).firstOrNull { it.id == playlistId }
     }
 
-    fun containsUrl(context: Context, videoUrl: String): Boolean = synchronized(lock) {
-        playlists(context).any { pl -> pl.entries.any { it.videoUrl == videoUrl } }
+    fun containsUrl(env: Env, videoUrl: String): Boolean = synchronized(lock) {
+        playlists(env).any { pl -> pl.entries.any { it.videoUrl == videoUrl } }
     }
 
     private fun mergeEntry(prev: PlaylistEntry, incoming: PlaylistEntry): PlaylistEntry {
