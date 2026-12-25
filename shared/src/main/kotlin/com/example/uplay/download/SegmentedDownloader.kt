@@ -117,14 +117,30 @@ class SegmentedDownloader(private val client: OkHttpClient) {
     }
 
     private fun probeTotal(url: String): Long? {
+        try {
+            val headReq = baseRequest(url).head().build()
+            client.newCall(headReq).execute().use { resp ->
+                val len = resp.header("Content-Length")?.trim()?.toLongOrNull()
+                if (resp.isSuccessful && len != null && len > 0L) return len
+            }
+        } catch (_: IOException) {
+        }
+
         val req = baseRequest(url).header("Range", "bytes=0-0").build()
         return try {
             client.newCall(req).execute().use { resp ->
-                if (resp.code != 206) return null
-                val cr = resp.header("Content-Range") ?: return null
-                cr.substringAfter("/").trim().toLongOrNull()
+                when {
+                    resp.code == 206 -> {
+                        val cr = resp.header("Content-Range") ?: return null
+                        cr.substringAfter("/").trim().toLongOrNull()?.takeIf { it > 0L }
+                    }
+                    resp.code == 200 -> {
+                        resp.header("Content-Length")?.trim()?.toLongOrNull()?.takeIf { it > 0L }
+                    }
+                    else -> null
+                }
             }
-        } catch (e: IOException) {
+        } catch (_: IOException) {
             null
         }
     }
