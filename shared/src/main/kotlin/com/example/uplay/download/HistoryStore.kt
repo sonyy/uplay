@@ -1,6 +1,6 @@
 package com.example.uplay.download
 
-import android.content.Context
+import com.example.uplay.env.Env
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
@@ -17,43 +17,43 @@ object HistoryStore {
     val downloadsFlow: StateFlow<List<DownloadTask>> = _downloadsFlow
     private val lock = Any()
 
-    fun getSearchHistory(context: Context): List<String> {
-        val prefs = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+    fun getSearchHistory(env: Env): List<String> {
+        val prefs = env.prefs(PREF)
         val arr = JSONArray(prefs.getString(KEY_SEARCH, "[]"))
         return List(arr.length()) { arr.optString(it) }.filter { it.isNotBlank() }
     }
 
-    fun addSearch(context: Context, query: String) {
+    fun addSearch(env: Env, query: String) {
         val q = query.trim()
         if (q.isBlank()) return
         synchronized(lock) {
-            val list = getSearchHistory(context).toMutableList()
+            val list = getSearchHistory(env).toMutableList()
             list.removeAll { it.equals(q, ignoreCase = true) }
             list.add(0, q)
             val trimmed = list.take(MAX_SEARCH)
             val arr = JSONArray()
             trimmed.forEach { arr.put(it) }
-            context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_SEARCH, arr.toString()).apply()
+            env.prefs(PREF).putString(KEY_SEARCH, arr.toString())
         }
     }
 
-    fun removeSearch(context: Context, query: String) {
+    fun removeSearch(env: Env, query: String) {
         synchronized(lock) {
-            val list = getSearchHistory(context).filterNot { it.equals(query.trim(), ignoreCase = true) }
+            val list = getSearchHistory(env).filterNot { it.equals(query.trim(), ignoreCase = true) }
             val arr = JSONArray()
             list.forEach { arr.put(it) }
-            context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_SEARCH, arr.toString()).apply()
+            env.prefs(PREF).putString(KEY_SEARCH, arr.toString())
         }
     }
 
-    fun clearSearch(context: Context) {
+    fun clearSearch(env: Env) {
         synchronized(lock) {
-            context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_SEARCH, "[]").apply()
+            env.prefs(PREF).putString(KEY_SEARCH, "[]")
         }
     }
 
-    fun getDownloads(context: Context): List<DownloadTask> {
-        val prefs = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+    fun getDownloads(env: Env): List<DownloadTask> {
+        val prefs = env.prefs(PREF)
         val arr = JSONArray(prefs.getString(KEY_DOWNLOADS, "[]"))
         val out = ArrayList<DownloadTask>(arr.length())
         for (i in 0 until arr.length()) {
@@ -63,40 +63,40 @@ object HistoryStore {
         return out
     }
 
-    fun primeDownloadsFlow(context: Context) {
-        _downloadsFlow.value = getDownloads(context)
+    fun primeDownloadsFlow(env: Env) {
+        _downloadsFlow.value = getDownloads(env)
     }
 
-    fun emitDownloads(context: Context) {
-        _downloadsFlow.value = getDownloads(context)
+    fun emitDownloads(env: Env) {
+        _downloadsFlow.value = getDownloads(env)
     }
 
-    fun upsertDownload(context: Context, task: DownloadTask) {
+    fun upsertDownload(env: Env, task: DownloadTask) {
         synchronized(lock) {
-            val list = getDownloads(context).toMutableList()
+            val list = getDownloads(env).toMutableList()
             val idx = list.indexOfFirst { it.id == task.id }
             if (idx >= 0) list[idx] = task else list.add(0, task)
-            saveDownloads(context, list.take(MAX_DOWNLOADS))
+            saveDownloads(env, list.take(MAX_DOWNLOADS))
         }
     }
 
-    fun removeDownload(context: Context, id: String) {
+    fun removeDownload(env: Env, id: String) {
         synchronized(lock) {
-            val list = getDownloads(context).filterNot { it.id == id }
-            saveDownloads(context, list)
+            val list = getDownloads(env).filterNot { it.id == id }
+            saveDownloads(env, list)
         }
     }
 
-    fun clearDownloads(context: Context) {
+    fun clearDownloads(env: Env) {
         synchronized(lock) {
-            saveDownloads(context, emptyList())
+            saveDownloads(env, emptyList())
         }
     }
 
-    private fun saveDownloads(context: Context, list: List<DownloadTask>) {
+    private fun saveDownloads(env: Env, list: List<DownloadTask>) {
         val arr = JSONArray()
         list.forEach { arr.put(it.toJson()) }
-        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY_DOWNLOADS, arr.toString()).apply()
+        env.prefs(PREF).putString(KEY_DOWNLOADS, arr.toString())
         _downloadsFlow.value = list.map { snapshotOf(it) }
     }
 

@@ -1,6 +1,5 @@
 package com.example.uplay.extractor
 
-import android.content.Context
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.NewPipe
@@ -41,7 +40,7 @@ object Extractor {
     @Volatile
     private var initialized = false
 
-    fun init(context: Context) {
+    fun init() {
         if (initialized) return
         synchronized(this) {
             if (initialized) return
@@ -381,7 +380,7 @@ private fun extractVideoId(videoUrl: String): String? {
     return null
 }
 
-internal fun parsePipedSubtitles(root: JSONObject): List<SubtitleOption> {
+fun parsePipedSubtitles(root: JSONObject): List<SubtitleOption> {
     val arr = root.optJSONArray("subtitles") ?: return emptyList()
     val out = ArrayList<SubtitleOption>(arr.length())
     for (i in 0 until arr.length()) {
@@ -395,7 +394,7 @@ internal fun parsePipedSubtitles(root: JSONObject): List<SubtitleOption> {
     return out
 }
 
-internal fun parseInvidiousSubtitles(root: JSONObject, base: String): List<SubtitleOption> {
+fun parseInvidiousSubtitles(root: JSONObject, base: String): List<SubtitleOption> {
     val arr = root.optJSONArray("captions") ?: return emptyList()
     val out = ArrayList<SubtitleOption>(arr.length())
     for (i in 0 until arr.length()) {
@@ -429,7 +428,7 @@ internal fun parsePipedAudios(root: JSONObject): List<AudioOption> {
     return out
 }
 
-internal fun parsePipedVideos(root: JSONObject): Pair<List<VideoOption>, List<VideoOption>> {
+fun parsePipedVideos(root: JSONObject): Pair<List<VideoOption>, List<VideoOption>> {
     fun parse(key: String, videoOnly: Boolean): List<VideoOption> {
         val arr = root.optJSONArray(key) ?: return emptyList()
         val out = ArrayList<VideoOption>(arr.length())

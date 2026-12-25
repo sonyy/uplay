@@ -9,7 +9,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         installCrashHandler()
-        Extractor.init(this)
+        Extractor.init()
         clearInitialHistoryOnce()
         LocalFileSyncObserver.install(this)
     }
