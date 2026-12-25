@@ -82,14 +82,19 @@ private fun runSlice4Smoke(): Boolean {
     try {
         val testDir = File("/tmp/opencode/uplay-slice4-test")
         testDir.mkdirs()
-        val wavPath = File(testDir, "sine.wav").absolutePath
-        val pb = ProcessBuilder("ffmpeg", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", wavPath)
-            .redirectErrorStream(true)
-        val p = pb.start()
-        p.inputStream.bufferedReader().readText()
-        p.waitFor()
+        val wavFile = File(testDir, "sine.wav")
+        val wavProcess = ProcessBuilder(
+            "ffmpeg", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+            wavFile.absolutePath
+        ).redirectErrorStream(true).start()
+        wavProcess.inputStream.bufferedReader().use { it.readText() }
+        val wavFinished = wavProcess.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)
+        if (!wavFinished) {
+            wavProcess.destroyForcibly()
+            throw IllegalStateException("ffmpeg wav generation timed out")
+        }
         val mp3Path = File(testDir, "sine.mp3")
-        DesktopAudioConverter.convertToMp3(File(wavPath), mp3Path)
+        DesktopAudioConverter.convertToMp3(wavFile, mp3Path)
         val mp3Size = mp3Path.length()
         val header = mp3Path.inputStream().use { it.readBytes() }
         val ok = mp3Size > 0L && (
@@ -103,12 +108,16 @@ private fun runSlice4Smoke(): Boolean {
         System.err.println("MP3 convert FAILED: ${t.stackTraceToString()}")
     }
 
-    // 4) VLCJ player creation (best-effort; expected to fail on headless VPS)
-    try {
-        val player = DesktopPlayer()
-        println("VLCJ available: ${player.isAvailable}")
-    } catch (t: Throwable) {
-        System.err.println("DesktopPlayer construction threw: ${t.stackTraceToString()}")
+    if (GraphicsEnvironment.isHeadless()) {
+        println("VLCJ skipped (headless)")
+    } else {
+        try {
+            val player = DesktopPlayer()
+            println("VLCJ available: ${player.isAvailable}")
+            player.release()
+        } catch (t: Throwable) {
+            System.err.println("DesktopPlayer construction threw: ${t.stackTraceToString()}")
+        }
     }
 
     return slice4Ok
