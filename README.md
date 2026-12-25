@@ -41,6 +41,68 @@ Butuh Android SDK + JDK 17.
 ```
 APK output: `app/build/outputs/apk/debug/app-debug.apk`
 
+## Build Desktop Windows 11 (EXE / MSI)
+
+Build installer desktop **harus dijalankan di Windows** (tool `jpackage` tidak mendukung cross-compile). Konfigurasi packaging ada di `desktop/build.gradle.kts` (`TargetFormat.Msi`, `TargetFormat.Exe`, package `Uplay`).
+
+### Prasyarat
+1. **Windows 11 x64** (Windows 10 juga bisa, langkah sama).
+2. **JDK 17+** (yang menyertakan `jpackage`), contoh: Eclipse Temurin 17.
+   - Set environment variable `JAVA_HOME` ke folder JDK (contoh: `C:\Program Files\Eclipse Adoptium\jdk-17...`).
+   - Tambahkan `%JAVA_HOME%\bin` ke `PATH`.
+   - Verifikasi:
+     ```powershell
+     java -version
+     jpackage --version
+     ```
+3. **WiX Toolset v3.x** (dibutuhkan untuk packaging Windows `.exe`/`.msi`).
+   - Install WiX 3.11 (atau 3.x).
+   - Tambahkan folder `bin` WiX ke `PATH` (contoh: `C:\Program Files (x86)\WiX Toolset v3.11\bin`).
+   - Verifikasi:
+     ```powershell
+     candle.exe -?
+     light.exe -?
+     ```
+4. **Gradle 8.7** (repo ini memakai Gradle 8.7; wrapper properties ada, tapi `gradlew.bat` tidak disertakan).
+   - Install Gradle 8.7 dan pastikan `gradle -v` menampilkan Gradle 8.7, atau gunakan Gradle yang sudah terpasang.
+   - Verifikasi:
+     ```powershell
+     gradle -v
+     ```
+5. **Git** (untuk clone repo).
+
+> Runtime app desktop (bukan build): playback memakai **VLC/libVLC** (via VLCJ) dan konversi audio memakai **ffmpeg** di `PATH`. Install VLC dan ffmpeg di mesin Windows target jika fitur tersebut dipakai.
+
+### Langkah Build
+1. Clone repo dan masuk ke folder project:
+   ```powershell
+   git clone <repo-url>
+   cd uplay
+   ```
+2. (Opsional, cek app jalan) Jalankan desktop app dari source:
+   ```powershell
+   gradle :desktop:run --no-daemon --console=plain
+   ```
+3. Build installer `.exe`:
+   ```powershell
+   gradle :desktop:packageExe --no-daemon --console=plain
+   ```
+4. Build installer `.msi`:
+   ```powershell
+   gradle :desktop:packageMsi --no-daemon --console=plain
+   ```
+
+### Output
+- EXE: `desktop\build\compose\binaries\main\exe\Uplay-1.0.0.exe` (nama file bisa sedikit berbeda sesuai versi/format)
+- MSI: `desktop\build\compose\binaries\main\msi\Uplay-1.0.0.msi`
+
+Folder output utama: `desktop\build\compose\binaries\main\`
+
+### Catatan
+- Jalankan command di **PowerShell** / Command Prompt biasa (bukan WSL) pada host Windows.
+- Jika build gagal karena tool WiX/JDK tidak ditemukan, pastikan `JAVA_HOME`, `PATH` (JDK bin + WiX bin) sudah benar, lalu buka terminal baru.
+- Build `packageExe`/`packageMsi` di Linux akan di-*skip* oleh plugin (bukan error) karena butuh host Windows.
+
 ## Catatan kompatibilitas
 - `minSdk 26`, `targetSdk 34` (dikembangkan untuk Android 14).
 - YouTube bisa mengubah sisi internalnya; jika ekstraksi gagal, update versi NewPipeExtractor.
