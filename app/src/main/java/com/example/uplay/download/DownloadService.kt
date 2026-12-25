@@ -96,26 +96,25 @@ class DownloadService : Service() {
             var attempt = 0
             var completedDownload = alreadyComplete
 
-            // If audio download and file already exists in playback cache, use it directly
             if (!completedDownload && (task.kind == DownloadKind.AUDIO_ORIGINAL || task.kind == DownloadKind.AUDIO_MP3)) {
-                val playlistEntry = PlaylistEntry(
-                    videoUrl = task.videoPageUrl,
-                    title = task.title,
-                    uploader = task.uploader
-                )
-                AudioCache.existing(appCtx, playlistEntry)?.let { cached ->
-                    val cachedFile = cached
-                    if (cachedFile.exists() && cachedFile.length() > 0L) {
-                        val partFile = tempFileFor(appCtx, task)
-                        try {
-                            cachedFile.copyTo(partFile)
-                            completedDownload = true
-                            task.bytesDownloaded = cachedFile.length()
-                            task.totalBytes = cachedFile.length()
-                            task.message = "Menggunakan cache lokal..."
-                            saveAndNotify(task)
-                        } catch (_: Exception) {
-                            // fall through to download
+                val hasSpecificSelection = task.bitrate > 0 || !task.audioLocale.isNullOrBlank() || !task.audioTrackType.isNullOrBlank()
+                if (!hasSpecificSelection) {
+                    val playlistEntry = PlaylistEntry(
+                        videoUrl = task.videoPageUrl,
+                        title = task.title,
+                        uploader = task.uploader
+                    )
+                    AudioCache.existing(appCtx, playlistEntry)?.let { cached ->
+                        if (cached.exists() && cached.length() > 0L) {
+                            try {
+                                cached.copyTo(partFile, overwrite = true)
+                                completedDownload = true
+                                task.bytesDownloaded = cached.length()
+                                task.totalBytes = cached.length()
+                                task.message = "Menggunakan cache lokal..."
+                                saveAndNotify(task)
+                            } catch (_: Exception) {
+                            }
                         }
                     }
                 }
@@ -139,7 +138,7 @@ class DownloadService : Service() {
                             dir = appCtx.cacheDir,
                             baseName = "dl_${task.id}",
                             destPart = partFile,
-                            threads = if (Runtime.getRuntime().availableProcessors() >= 6) 6 else 4,
+                            threads = if (Runtime.getRuntime().availableProcessors() >= 6) 8 else 4,
                             isCancelled = { rt.cancelRequested },
                             isPaused = { rt.pauseRequested },
                             onProgress = { dl, tot ->
