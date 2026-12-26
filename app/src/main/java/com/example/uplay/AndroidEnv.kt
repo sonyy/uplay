@@ -93,6 +93,7 @@ fun AudioPrefetcher.resolveUrlForStreaming(context: Context, entry: PlaylistEntr
 // ---------------------------------------------------------------------
 
 fun NetworkPolicy.allowMobileData(context: Context): Boolean = allowMobileData(context.env)
+fun NetworkPolicy.autoSavePrefetch(context: Context): Boolean = autoSavePrefetch(context.env)
 fun NetworkPolicy.isCellular(context: Context): Boolean = isCellular(context.env)
 fun NetworkPolicy.isUnmetered(context: Context): Boolean = isUnmetered(context.env)
 fun NetworkPolicy.canUseNetwork(context: Context): Boolean = canUseNetwork(context.env)

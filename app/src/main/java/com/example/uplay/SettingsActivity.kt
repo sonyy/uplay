@@ -92,6 +92,7 @@ class SettingsActivity : AppCompatActivity() {
 
         loadCurrentPath()
         binding.switchMobileData.isChecked = NetworkPolicy.allowMobileData(this)
+        binding.switchAutoSavePrefetch.isChecked = NetworkPolicy.autoSavePrefetch(this)
         binding.btnClearSearchHistory.setOnClickListener {
             androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("Hapus semua riwayat?")
@@ -105,6 +106,9 @@ class SettingsActivity : AppCompatActivity() {
         }
         binding.switchMobileData.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean(NetworkPolicy.KEY_ALLOW_MOBILE_DATA, checked).apply()
+        }
+        binding.switchAutoSavePrefetch.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean(NetworkPolicy.KEY_AUTO_SAVE_PREFETCH, checked).apply()
         }
         setupClickListeners()
         setupDriveSyncUi()

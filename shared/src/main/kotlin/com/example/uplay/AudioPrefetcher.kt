@@ -28,6 +28,11 @@ object AudioPrefetcher {
 
     private const val PARALLEL_BACKGROUND = 4
 
+    fun shouldCopyPrefetchToDownloads(
+        autoSavePrefetch: Boolean,
+        destination: AudioDownloadDestination
+    ): Boolean = autoSavePrefetch && destination == AudioDownloadDestination.SETTINGS_LOCATION
+
     /** Platform hook installed by AndroidEnv so scope-level crashes reach the app CrashLogger. */
     @Volatile var crashLog: ((Throwable, String) -> Unit)? = null
 
@@ -298,24 +303,25 @@ object AudioPrefetcher {
         }
         val cached: File? = file
         if (cached != null) {
-            val folderPl = if (folderLinkedDestinationForEntry(env, entry) == AudioDownloadDestination.PLAYLIST_FOLDER) {
+            val destination = folderLinkedDestinationForEntry(env, entry)
+            val folderPl = if (destination == AudioDownloadDestination.PLAYLIST_FOLDER) {
                 PlaylistStore.playlists(env).firstOrNull { p ->
                     audioDownloadDestination(p) == AudioDownloadDestination.PLAYLIST_FOLDER &&
                         p.entries.any { it.videoUrl == entry.videoUrl }
                 }
             } else null
-            val saved = if (folderPl != null) {
-                runCatching {
-                    val ext = cached.extension.lowercase().ifBlank { "m4a" }
-                    val mime = when (ext) {
-                        "mp3" -> "audio/mpeg"
-                        "webm" -> "audio/webm"
-                        "ogg" -> "audio/ogg"
-                        "opus" -> "audio/opus"
-                        else -> "audio/mp4"
-                    }
-                    val base = entry.title.ifBlank { entry.videoUrl }
-                        .replace(Regex("[\\/:*?\"<>|]"), "_").trim().take(80)
+            val ext = cached.extension.lowercase().ifBlank { "m4a" }
+            val mime = when (ext) {
+                "mp3" -> "audio/mpeg"
+                "webm" -> "audio/webm"
+                "ogg" -> "audio/ogg"
+                "opus" -> "audio/opus"
+                else -> "audio/mp4"
+            }
+            val base = entry.title.ifBlank { entry.videoUrl }
+                .replace(Regex("[\\/:*?\"<>|]"), "_").trim().take(80)
+            val saved = when {
+                folderPl != null -> runCatching {
                     val treePath = folderPl.sourceUri?.takeIf { it.isNotBlank() }?.let { src ->
                         runCatching {
                             env.saver.writeToTree(src, cached, "$base.$ext", mime, folderPl.sourceDocId)
@@ -323,8 +329,9 @@ object AudioPrefetcher {
                     }
                     if (!treePath.isNullOrBlank()) File(treePath) else null
                 }.getOrNull()
-            } else {
-                null
+                shouldCopyPrefetchToDownloads(NetworkPolicy.autoSavePrefetch(env), destination) ->
+                    runCatching { env.saver.write(cached, "$base.$ext", mime) }.getOrNull()
+                else -> null
             }
             val resolved = saved ?: cached
             PlaylistStore.updateLocalPath(env, entry.videoUrl, resolved.absolutePath)
