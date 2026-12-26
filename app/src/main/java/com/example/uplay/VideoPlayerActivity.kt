@@ -797,7 +797,11 @@ class VideoPlayerActivity : AppCompatActivity() {
     override fun onDestroy() {
         mainHandler.removeCallbacks(bufferingWatchdog)
         VideoPlaybackRegistry.detach(this)
-        stopService(Intent(this, VideoPlaybackService::class.java))
+        stopService(
+            Intent(this, VideoPlaybackService::class.java).apply {
+                action = VideoPlaybackService.ACTION_STOP
+            }
+        )
         abandonAudioFocus()
         mediaSession?.isActive = false
         mediaSession?.release()

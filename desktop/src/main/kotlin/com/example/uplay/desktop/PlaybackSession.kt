@@ -8,8 +8,11 @@ import com.example.uplay.env.Env
 import com.example.uplay.PlaylistEntry
 import com.example.uplay.PlaylistStore
 import com.example.uplay.desktop.DesktopPlayer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -26,29 +29,46 @@ class PlaybackSession(private val env: Env) {
     var durationMs: Long by mutableStateOf(0L)
     var uploader: String by mutableStateOf("")
 
-    private var pollJob: kotlinx.coroutines.Job? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var pollJob: Job? = null
+    private var playJob: Job? = null
+    @Volatile private var released = false
 
     fun play(entry: PlaylistEntry) {
+        if (released) return
         currentEntry = entry
         uploader = entry.uploader
-        // Ensure audio is cached (offline-safe): use AudioPrefetcher.ensureCached
-        GlobalScope.launch(Dispatchers.IO) {
-            val file = AudioPrefetcher.ensureCached(env, entry)
-            if (file != null && file.exists()) {
-                player.play(file.absolutePath)
-                isPlaying = true
-                startPoll()
-            } else {
-                // Fallback: resolve streaming URL and play it
-                val url = AudioPrefetcher.resolveUrlForStreaming(env, entry)
-                if (url != null) {
-                    player.play(url)
-                    isPlaying = true
-                    startPoll()
-                } else {
-                    isPlaying = false
-                }
+        playJob?.cancel()
+        playJob = scope.launch {
+            val target = entry
+            val file = try {
+                withContext(Dispatchers.IO) { AudioPrefetcher.ensureCached(env, target) }
+            } catch (_: CancellationException) {
+                return@launch
+            } catch (_: Exception) {
+                null
             }
+            if (released || currentEntry?.videoUrl != target.videoUrl) return@launch
+            val playable = if (file != null && file.exists()) {
+                file.absolutePath
+            } else {
+                val url = try {
+                    withContext(Dispatchers.IO) { AudioPrefetcher.resolveUrlForStreaming(env, target) }
+                } catch (_: CancellationException) {
+                    return@launch
+                } catch (_: Exception) {
+                    null
+                }
+                if (released || currentEntry?.videoUrl != target.videoUrl) return@launch
+                url
+            }
+            if (playable.isNullOrBlank() || !player.isAvailable) {
+                isPlaying = false
+                return@launch
+            }
+            player.play(playable)
+            isPlaying = true
+            startPoll()
         }
     }
 
@@ -57,7 +77,13 @@ class PlaybackSession(private val env: Env) {
             player.pause()
             isPlaying = false
         } else {
-            currentEntry?.let { play(it) }
+            if (player.isAvailable && (player.time() > 0L || durationMs > 0L)) {
+                player.resume()
+                isPlaying = true
+                startPoll()
+            } else {
+                currentEntry?.let { play(it) }
+            }
         }
     }
 
@@ -82,25 +108,28 @@ class PlaybackSession(private val env: Env) {
         if (dur <= 0) return
         val fraction = ms.coerceIn(0, dur) / dur.toFloat()
         player.seekFraction(fraction)
+        positionMs = ms.coerceIn(0, dur)
     }
 
     fun stop() {
+        playJob?.cancel()
+        playJob = null
         stopPoll()
         currentEntry = null
         isPlaying = false
+        positionMs = 0L
+        durationMs = 0L
         player.stop()
     }
 
     private fun startPoll() {
         stopPoll()
-        pollJob = GlobalScope.launch {
-            while (isPlaying) {
+        pollJob = scope.launch {
+            while (isPlaying && !released) {
                 val t = player.time()
                 val l = player.length()
-                withContext(Dispatchers.Main) {
-                    positionMs = t.coerceAtLeast(0L)
-                    durationMs = l.coerceAtLeast(0L)
-                }
+                positionMs = t.coerceAtLeast(0L)
+                durationMs = l.coerceAtLeast(0L)
                 delay(250L)
             }
         }
@@ -112,7 +141,12 @@ class PlaybackSession(private val env: Env) {
     }
 
     fun release() {
+        released = true
+        playJob?.cancel()
+        playJob = null
         stopPoll()
+        scope.coroutineContext[Job]?.cancel()
+        player.stop()
         player.release()
     }
 }
