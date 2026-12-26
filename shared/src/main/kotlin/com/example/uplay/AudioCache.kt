@@ -1,6 +1,7 @@
 package com.example.uplay
 
 import com.example.uplay.env.Env
+import com.example.uplay.download.SegmentedDownloader
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -27,6 +28,7 @@ object AudioCache {
 
     private val calls = ConcurrentHashMap<String, Call>()
     private val downloadLocks = ConcurrentHashMap<String, Any>()
+    private val cancelled = ConcurrentHashMap.newKeySet<String>()
 
     private fun lockFor(videoUrl: String): Any = downloadLocks.getOrPut(videoUrl) { Any() }
 
@@ -86,6 +88,7 @@ object AudioCache {
     }
 
     fun cancel(videoUrl: String) {
+        cancelled.add(videoUrl)
         calls.remove(videoUrl)?.cancel()
     }
 
@@ -104,59 +107,94 @@ object AudioCache {
         synchronized(lockFor(videoUrl)) {
             findCachedInDir(dir, videoUrl, formatSuffix)?.let { return it }
             val tmp = File(dir, target.name + ".part." + System.nanoTime())
-            val req = okhttp3.Request.Builder()
-                .url(streamUrl)
-                .header("User-Agent", USER_AGENT)
-                .header("Referer", "https://www.youtube.com/")
-                .header("Origin", "https://www.youtube.com")
-                .header("Accept", "*/*")
-                .build()
-            val call = client.newCall(req)
-            calls[videoUrl] = call
-            var total = -1L
-            var written = 0L
+            val cancelledFlag = { cancelled.contains(videoUrl) }
+            val pausedFlag = { false }
             return try {
-                call.execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        tmp.delete()
-                        return null
-                    }
-                    val body = resp.body ?: run {
-                        tmp.delete()
-                        return null
-                    }
-                    total = body.contentLength()
-                    body.byteStream().use { input ->
-                        tmp.outputStream().use { out ->
-                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                            var done = 0L
-                            var lastNotify = 0L
-                            while (true) {
-                                val read = input.read(buffer)
-                                if (read < 0) break
-                                out.write(buffer, 0, read)
-                                done += read
-                                written += read
-                                val now = System.nanoTime()
-                                if (onProgress != null && (now - lastNotify > PROGRESS_INTERVAL_NS || read < buffer.size)) {
-                                    lastNotify = now
-                                    onProgress(done, total)
+                cancelled.remove(videoUrl)
+                val segmented = try {
+                    SegmentedDownloader(client).download(
+                        url = streamUrl,
+                        dir = dir,
+                        baseName = target.nameWithoutExtension,
+                        destPart = tmp,
+                        threads = parallelThreads(),
+                        isCancelled = cancelledFlag,
+                        isPaused = pausedFlag,
+                        onProgress = { done, total -> onProgress?.invoke(done, total) }
+                    )
+                } catch (_: SegmentedDownloader.UnsupportedRange) {
+                    false
+                } catch (_: SegmentedDownloader.Cancelled) {
+                    tmp.delete()
+                    return null
+                } catch (_: SegmentedDownloader.Paused) {
+                    false
+                } catch (_: Exception) {
+                    false
+                }
+
+                if (!segmented) {
+                    tmp.delete()
+                    val req = Request.Builder()
+                        .url(streamUrl)
+                        .header("User-Agent", USER_AGENT)
+                        .header("Referer", "https://www.youtube.com/")
+                        .header("Origin", "https://www.youtube.com")
+                        .header("Accept", "*/*")
+                        .build()
+                    val call = client.newCall(req)
+                    calls[videoUrl] = call
+                    var total = -1L
+                    var written = 0L
+                    call.execute().use { resp ->
+                        if (!resp.isSuccessful) {
+                            tmp.delete()
+                            return null
+                        }
+                        val body = resp.body ?: run {
+                            tmp.delete()
+                            return null
+                        }
+                        total = body.contentLength()
+                        body.byteStream().use { input ->
+                            tmp.outputStream().use { out ->
+                                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                                var done = 0L
+                                var lastNotify = 0L
+                                while (true) {
+                                    if (cancelled.contains(videoUrl)) {
+                                        tmp.delete()
+                                        return null
+                                    }
+                                    val read = input.read(buffer)
+                                    if (read < 0) break
+                                    out.write(buffer, 0, read)
+                                    done += read
+                                    written += read
+                                    val now = System.nanoTime()
+                                    if (onProgress != null && (now - lastNotify > PROGRESS_INTERVAL_NS || read < buffer.size)) {
+                                        lastNotify = now
+                                        onProgress(done, total)
+                                    }
                                 }
                             }
                         }
                     }
+                    calls.remove(videoUrl, call)
+                    if (tmp.length() <= 0 || (total > 0 && written != total)) {
+                        tmp.delete()
+                        return null
+                    }
                 }
-                if (tmp.length() <= 0 || (total > 0 && written != total)) {
-                    tmp.delete()
-                    return null
-                }
+
                 if (target.exists()) target.delete()
                 if (tmp.renameTo(target)) target else { tmp.delete(); null }
             } catch (_: Exception) {
                 tmp.delete()
                 null
             } finally {
-                calls.remove(videoUrl, call)
+                cancelled.remove(videoUrl)
+                calls.remove(videoUrl)
             }
         }
     }
@@ -164,6 +202,15 @@ object AudioCache {
     private const val PROGRESS_INTERVAL_NS = 200_000_000L
 
     private val DEFAULT_BUFFER_SIZE = 8192
+
+    private fun parallelThreads(): Int {
+        val cores = Runtime.getRuntime().availableProcessors()
+        return when {
+            cores >= 6 -> 6
+            cores >= 4 -> 4
+            else -> 3
+        }
+    }
 
     private fun sha1(text: String): String {
         val bytes = MessageDigest.getInstance("SHA-1").digest(text.toByteArray(Charsets.UTF_8))
