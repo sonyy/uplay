@@ -451,7 +451,18 @@ class ExoPlaybackService : Service() {
                     }
                     withContext(Dispatchers.Main) {
                         if (currentGen == playGeneration) {
-                            skipToNextOnError()
+                            val cached = AudioCache.existing(applicationContext, entry)
+                            if (cached != null) {
+                                runCatching {
+                                    exoPlayer?.setMediaItem(MediaItem.fromUri(Uri.fromFile(cached)))
+                                    exoPlayer?.prepare()
+                                    exoPlayer?.playWhenReady = true
+                                }.onFailure { t ->
+                                    CrashLogger.log(applicationContext, t, "cache play fallback")
+                                }
+                            } else {
+                                skipToNextOnError()
+                            }
                         }
                     }
                 }
