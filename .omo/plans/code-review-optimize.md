@@ -103,3 +103,6 @@ Review the overall UPlay Android codebase with multiple agents, identify bugs/wr
 - [x] (DONE, this session) Bug: ExoPlayer source error HTTP 403 / signed googlevideo URL expired — fixed: onExoPlayerError 403-retry sekarang fallback ke audio cache lokal (AudioCache.existing) sebelum skip ke item berikutnya; jadi signed URL expired + extractor gagal resolve tidak langsung loncat track. :app:compileDebugKotlin + :app:testDebugUnitTest + assembleDebug PASS, APK copied/pushed.
 
 - [x] (DONE, this session) Setting opt-in (B): "Simpan otomatis hasil prefetch ke folder download" — switch di Settings (KEY_AUTO_SAVE_PREFETCH, default OFF); saat aktif & destination SETTINGS_LOCATION, AudioPrefetcher.downloadToCache juga menulis file ke folder simpan via env.saver.write dan menyimpan path ke localPath. Red-green AutoSavePrefetchTest + :app:testDebugUnitTest + assembleDebug PASS, APK copied/pushed.
+
+- [x] (DONE, this session) Hapus setting "Impor Playlist dari TXT (YouTube -> MP3)" dari SettingsActivity + activity_settings.xml + hapus TxtBatchImporter.kt; verifikasi build+test, build+push APK.
+- [ ] (QUEUED, new request) Optimize download: download lebih cepat, setelah selesai langsung convert ke MP3, tampilkan progress convert di list convert; verifikasi build+test, build+push APK.
