@@ -53,13 +53,13 @@ fun ChannelScreen(
     channelName: String,
     onOpenChannel: (url: String, name: String) -> Unit = { _, _ -> },
 ) {
-    var name by remember { mutableStateOf(channelName.ifBlank { "Channel" }) }
-    var meta by remember { mutableStateOf("") }
-    var items by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
-    var nextPage: Page? by remember { mutableStateOf(null) }
-    var videosTabUrl by remember { mutableStateOf<String?>(null) }
-    var loaded by remember { mutableStateOf(false) }
+    var name by remember(channelUrl) { mutableStateOf(channelName.ifBlank { "Channel" }) }
+    var meta by remember(channelUrl) { mutableStateOf("") }
+    var items by remember(channelUrl) { mutableStateOf<List<VideoItem>>(emptyList()) }
+    var loading by remember(channelUrl) { mutableStateOf(false) }
+    var nextPage: Page? by remember(channelUrl) { mutableStateOf(null) }
+    var videosTabUrl by remember(channelUrl) { mutableStateOf<String?>(null) }
+    var loaded by remember(channelUrl) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(channelUrl) {
@@ -87,6 +87,7 @@ fun ChannelScreen(
 
     fun loadMore() {
         val page = nextPage ?: return
+        if (loading) return
         loading = true
         scope.launch {
             try {

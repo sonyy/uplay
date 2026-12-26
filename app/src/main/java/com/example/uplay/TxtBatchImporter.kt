@@ -176,11 +176,9 @@ object TxtBatchImporter {
         // 1) exact normalized title match
         val exact = candidates.firstOrNull { norm(it.name) == normTarget }
         if (exact != null) return exact
-        // 2) exact-ish: target contained as full phrase or vice versa with strong score
         val scored = candidates.map { it to similarity(normTarget, norm(it.name)) }.sortedByDescending { it.second }
         val best = scored.firstOrNull() ?: return null
-        // require a minimal similarity to avoid random picks
-        return if (best.second >= 0.35) best.first else candidates.firstOrNull()
+        return if (best.second >= 0.35) best.first else null
     }
 
     private fun norm(s: String): String {

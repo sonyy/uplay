@@ -64,7 +64,12 @@ object DriveSyncPrefs {
     fun lastError(context: Context): String? = prefs(context).getString(KEY_LAST_ERROR, null)?.takeIf { it.isNotBlank() }
     fun setLastError(context: Context, msg: String?) { prefs(context).edit().putString(KEY_LAST_ERROR, msg).apply() }
 
-    private fun stateKey(folderUri: String): String = KEY_STATE_PREFIX + folderUri.hashCode().toString()
+    private fun stateKey(folderUri: String): String {
+        val bytes = java.security.MessageDigest.getInstance("SHA-1")
+            .digest(folderUri.toByteArray(Charsets.UTF_8))
+        val hex = bytes.joinToString("") { "%02x".format(it) }
+        return KEY_STATE_PREFIX + hex
+    }
 
     fun loadState(context: Context, folderUri: String): MutableMap<String, SyncStateEntry> {
         val raw = prefs(context).getString(stateKey(folderUri), "{}") ?: "{}"

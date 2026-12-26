@@ -1109,7 +1109,8 @@ object PlaylistStore {
             locale = incoming.locale ?: prev.locale,
             trackType = incoming.trackType ?: prev.trackType,
             formatSuffix = incoming.formatSuffix ?: prev.formatSuffix,
-            localPath = incoming.localPath ?: prev.localPath
+            localPath = incoming.localPath ?: prev.localPath,
+            localUri = incoming.localUri ?: prev.localUri
         )
     }
 }

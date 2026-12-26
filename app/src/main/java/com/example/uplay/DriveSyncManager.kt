@@ -452,26 +452,47 @@ class DriveSyncManager(private val context: Context) {
         val parentDocId = ensureLocalDirs(treeUri, rootDocId, dir)
         val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
 
-        // remove existing target if any (we'll recreate)
-        listChildren(treeUri, parentDocId).firstOrNull { it.name == name && !it.isDir }?.let {
-            val oldUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, it.id)
-            runCatching { DocumentsContract.deleteDocument(context.contentResolver, oldUri) }
+        val mime = guessMime(name)
+        val existing = listChildren(treeUri, parentDocId).firstOrNull { it.name == name && !it.isDir }
+        val targetUri = if (existing != null) {
+            DocumentsContract.buildDocumentUriUsingTree(treeUri, existing.id)
+        } else {
+            DocumentsContract.createDocument(context.contentResolver, parentUri, mime, name)
+                ?: throw IllegalStateException("Gagal buat file lokal: ${remote.path}")
         }
 
-        val mime = guessMime(name)
-        val targetUri = DocumentsContract.createDocument(context.contentResolver, parentUri, mime, name)
-            ?: throw IllegalStateException("Gagal buat file lokal: ${remote.path}")
-
-        val req = authReq(token, "https://www.googleapis.com/drive/v3/files/${enc(fileId)}?alt=media&supportsAllDrives=true").get().build()
-        http.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) throw IllegalStateException("Download gagal: ${resp.code}")
-            val body = resp.body ?: throw IllegalStateException("Body kosong")
-            context.contentResolver.openOutputStream(targetUri, "w")?.use { out ->
-                BufferedOutputStream(out).use { bos ->
-                    body.byteStream().use { inp -> inp.copyTo(bos) }
-                    bos.flush()
-                }
-            } ?: throw IllegalStateException("Tidak bisa tulis file lokal: ${remote.path}")
+        val tmp = DocumentsContract.createDocument(context.contentResolver, parentUri, mime, "$name.tmp")
+            ?: throw IllegalStateException("Gagal buat file sementara: ${remote.path}")
+        try {
+            val req = authReq(token, "https://www.googleapis.com/drive/v3/files/${enc(fileId)}?alt=media&supportsAllDrives=true").get().build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("Download gagal: ${resp.code}")
+                val body = resp.body ?: throw IllegalStateException("Body kosong")
+                context.contentResolver.openOutputStream(tmp, "w")?.use { out ->
+                    BufferedOutputStream(out).use { bos ->
+                        body.byteStream().use { inp -> inp.copyTo(bos) }
+                        bos.flush()
+                    }
+                } ?: throw IllegalStateException("Tidak bisa tulis file lokal: ${remote.path}")
+            }
+            if (existing != null) {
+                runCatching { DocumentsContract.deleteDocument(context.contentResolver, targetUri) }
+            }
+            val renamed = runCatching {
+                DocumentsContract.renameDocument(context.contentResolver, tmp, name)
+            }.getOrNull()
+            if (renamed == null) {
+                context.contentResolver.openInputStream(tmp)?.use { inp ->
+                    context.contentResolver.openOutputStream(targetUri, "w")?.use { out ->
+                        inp.copyTo(out)
+                        out.flush()
+                    } ?: throw IllegalStateException("Tidak bisa tulis file lokal: ${remote.path}")
+                } ?: throw IllegalStateException("Tidak bisa baca file sementara: ${remote.path}")
+                runCatching { DocumentsContract.deleteDocument(context.contentResolver, tmp) }
+            }
+        } catch (e: Exception) {
+            runCatching { DocumentsContract.deleteDocument(context.contentResolver, tmp) }
+            throw e
         }
     }
 

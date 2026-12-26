@@ -29,6 +29,7 @@ object AvMuxer {
         val videoExtractor = MediaExtractor()
         val audioExtractor = MediaExtractor()
         var muxer: MediaMuxer? = null
+        var started = false
         try {
             videoExtractor.setDataSource(videoFile.absolutePath)
             audioExtractor.setDataSource(audioFile.absolutePath)
@@ -45,12 +46,18 @@ object AvMuxer {
             val videoOutTrack = muxer.addTrack(videoFormat)
             val audioOutTrack = muxer.addTrack(audioFormat)
             muxer.start()
+            started = true
 
             copyTrack(videoExtractor, muxer, videoTrack, videoOutTrack)
             copyTrack(audioExtractor, muxer, audioTrack, audioOutTrack)
 
             muxer.stop()
+            started = false
             if (!outFile.exists() || outFile.length() == 0L) throw IOException("Hasil mux kosong")
+        } catch (e: Exception) {
+            if (started) runCatching { muxer?.stop() }
+            runCatching { if (outFile.exists()) outFile.delete() }
+            throw e
         } finally {
             runCatching { videoExtractor.release() }
             runCatching { audioExtractor.release() }
