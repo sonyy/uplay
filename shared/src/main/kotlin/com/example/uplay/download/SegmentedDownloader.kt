@@ -14,7 +14,7 @@ class SegmentedDownloader(private val client: OkHttpClient) {
 
     class Paused : RuntimeException()
     class Cancelled : RuntimeException()
-    private class UnsupportedRange : RuntimeException()
+    class UnsupportedRange : RuntimeException()
 
     fun download(
         url: String,
