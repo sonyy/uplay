@@ -12,6 +12,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.DocumentsContract
 import com.example.uplay.download.SaveFolder
+import com.example.uplay.download.estimateConvertPercent
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -92,14 +93,14 @@ object AudioToMp3Converter {
         val sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         val channels = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else 2
         val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else -1L
+        val bitrateBps = if (format.containsKey(MediaFormat.KEY_BIT_RATE)) format.getInteger(MediaFormat.KEY_BIT_RATE) else 0
 
         val codec = MediaCodec.createDecoderByType(mime)
         codec.configure(format, null, null, 0)
         codec.start()
 
         val safeBase = outputDisplayName.replace(Regex("[^a-zA-Z0-9._\\- ]"), "_").trim().take(80).ifBlank { "audio" }
-        val tmpOut = File(context.cacheDir, "$safeBase.tmp.mp3")
-        if (tmpOut.exists()) tmpOut.delete()
+        val tmpOut = File(context.cacheDir, "mp3_${System.nanoTime()}_$safeBase.tmp.mp3")
         val mp3Out = BufferedOutputStream(FileOutputStream(tmpOut), 256 * 1024)
 
         val encoder = JavaLameBridge(channels, sampleRate, bitrateKbps)
@@ -108,7 +109,7 @@ object AudioToMp3Converter {
         var sawInputEOS = false
         var sawOutputEOS = false
 
-        try {
+        return try {
             while (!sawOutputEOS) {
                 if (!sawInputEOS) {
                     val inputBufIndex = codec.dequeueInputBuffer(10_000)
@@ -140,9 +141,9 @@ object AudioToMp3Converter {
                             val mp3Bytes = encoder.encodePcm(chunk)
                             if (mp3Bytes.isNotEmpty()) mp3Out.write(mp3Bytes)
 
-                            if (durationUs > 0) {
-                                val pct = ((bufferInfo.presentationTimeUs * 100) / durationUs).toInt().coerceIn(1, 99)
-                                onProgress(Progress(pct, "Mengonversi ke MP3... $pct%"))
+                            estimateConvertPercent(bufferInfo.presentationTimeUs, durationUs, bitrateBps, inputFile.length())?.let { pct ->
+                                val p = pct.coerceIn(1, 99)
+                                onProgress(Progress(p, "Mengonversi ke MP3... $p%"))
                             }
                         }
                         codec.releaseOutputBuffer(outputBufIndex, false)
@@ -150,31 +151,28 @@ object AudioToMp3Converter {
                             sawOutputEOS = true
                         }
                     }
-                    outputBufIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        // continue
-                    }
-                    outputBufIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> {
-                        // no output yet
-                    }
+                    outputBufIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> Unit
+                    outputBufIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
                 }
             }
 
             val tail = encoder.flush()
             if (tail.isNotEmpty()) mp3Out.write(tail)
             mp3Out.flush()
+
+            onProgress(Progress(99, "Menyimpan..."))
+            val saved = save?.invoke(tmpOut, safeBase)
+                ?: saveToDownloads(context, tmpOut, safeBase)
+            onProgress(Progress(100, "Selesai"))
+            saved
         } finally {
             try { mp3Out.close() } catch (_: Exception) {}
+            runCatching { encoder.close() }
             try { codec.stop() } catch (_: Exception) {}
             try { codec.release() } catch (_: Exception) {}
             try { extractor.release() } catch (_: Exception) {}
+            runCatching { if (tmpOut.exists()) tmpOut.delete() }
         }
-
-        onProgress(Progress(99, "Menyimpan..."))
-        val saved = save?.invoke(tmpOut, safeBase)
-            ?: saveToDownloads(context, tmpOut, safeBase)
-        try { tmpOut.delete() } catch (_: Exception) {}
-        onProgress(Progress(100, "Selesai"))
-        return saved
     }
 
     private fun saveToDownloads(context: Context, src: File, displayBase: String): File {
@@ -232,7 +230,7 @@ class JavaLameBridge(channels: Int, sampleRate: Int, bitrateKbps: Int) {
             audioFormat,
             bitrateKbps,
             de.sciss.jump3r.lowlevel.LameEncoder.CHANNEL_MODE_AUTO,
-            de.sciss.jump3r.lowlevel.LameEncoder.QUALITY_HIGHEST,
+            de.sciss.jump3r.lowlevel.LameEncoder.QUALITY_MIDDLE,
             false
         )
         val bufSize = try { encoder.getPCMBufferSize() } catch (_: Throwable) { 8192 }
@@ -260,7 +258,11 @@ class JavaLameBridge(channels: Int, sampleRate: Int, bitrateKbps: Int) {
         } catch (_: Throwable) {
             ByteArray(0)
         } finally {
-            try { encoder.close() } catch (_: Throwable) {}
+            close()
         }
+    }
+
+    fun close() {
+        try { encoder.close() } catch (_: Throwable) {}
     }
 }

@@ -4,7 +4,6 @@ import com.example.uplay.env.Env
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
-import org.json.JSONObject
 
 object HistoryStore {
     private const val PREF = "uplay_history"
@@ -16,6 +15,8 @@ object HistoryStore {
     private val _downloadsFlow = MutableStateFlow<List<DownloadTask>>(emptyList())
     val downloadsFlow: StateFlow<List<DownloadTask>> = _downloadsFlow
     private val lock = Any()
+    private var cachedEnv: Env? = null
+    private var cachedDownloads: List<DownloadTask> = emptyList()
 
     fun getSearchHistory(env: Env): List<String> {
         val prefs = env.prefs(PREF)
@@ -52,15 +53,9 @@ object HistoryStore {
         }
     }
 
-    fun getDownloads(env: Env): List<DownloadTask> {
-        val prefs = env.prefs(PREF)
-        val arr = JSONArray(prefs.getString(KEY_DOWNLOADS, "[]"))
-        val out = ArrayList<DownloadTask>(arr.length())
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            out.add(DownloadTask.fromJson(o))
-        }
-        return out
+    fun getDownloads(env: Env): List<DownloadTask> = synchronized(lock) {
+        ensureCacheLoadedLocked(env)
+        cachedDownloads.map { it.copy() }
     }
 
     fun primeDownloadsFlow(env: Env) {
@@ -73,33 +68,48 @@ object HistoryStore {
 
     fun upsertDownload(env: Env, task: DownloadTask) {
         synchronized(lock) {
-            val list = getDownloads(env).toMutableList()
+            ensureCacheLoadedLocked(env)
+            val list = cachedDownloads.toMutableList()
             val idx = list.indexOfFirst { it.id == task.id }
-            if (idx >= 0) list[idx] = task else list.add(0, task)
-            saveDownloads(env, list.take(MAX_DOWNLOADS))
+            val snapshot = task.copy()
+            if (idx >= 0) list[idx] = snapshot else list.add(0, snapshot)
+            saveDownloadsLocked(env, list.take(MAX_DOWNLOADS))
         }
     }
 
     fun removeDownload(env: Env, id: String) {
         synchronized(lock) {
-            val list = getDownloads(env).filterNot { it.id == id }
-            saveDownloads(env, list)
+            ensureCacheLoadedLocked(env)
+            val list = cachedDownloads.filterNot { it.id == id }
+            saveDownloadsLocked(env, list)
         }
     }
 
     fun clearDownloads(env: Env) {
         synchronized(lock) {
-            saveDownloads(env, emptyList())
+            saveDownloadsLocked(env, emptyList())
         }
     }
 
-    private fun saveDownloads(env: Env, list: List<DownloadTask>) {
+    private fun ensureCacheLoadedLocked(env: Env) {
+        if (cachedEnv === env) return
+        val prefs = env.prefs(PREF)
+        val arr = JSONArray(prefs.getString(KEY_DOWNLOADS, "[]"))
+        val out = ArrayList<DownloadTask>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            out.add(DownloadTask.fromJson(o))
+        }
+        cachedDownloads = out
+        cachedEnv = env
+    }
+
+    private fun saveDownloadsLocked(env: Env, list: List<DownloadTask>) {
         val arr = JSONArray()
         list.forEach { arr.put(it.toJson()) }
         env.prefs(PREF).putString(KEY_DOWNLOADS, arr.toString())
-        _downloadsFlow.value = list.map { snapshotOf(it) }
+        cachedDownloads = list.map { it.copy() }
+        cachedEnv = env
+        _downloadsFlow.value = cachedDownloads.map { it.copy() }
     }
-
-    // Copy with fresh JSON round-trip so StateFlow never sees the same mutated instance twice.
-    private fun snapshotOf(task: DownloadTask): DownloadTask = DownloadTask.fromJson(task.toJson())
 }

@@ -23,6 +23,8 @@ import androidx.recyclerview.widget.RecyclerView
 import com.example.uplay.databinding.ActivityDownloadHistoryBinding
 import com.example.uplay.download.DownloadService
 import com.example.uplay.download.DownloadState
+import com.example.uplay.download.progressViewFor
+import com.example.uplay.download.shouldRebindProgress
 import com.example.uplay.download.HistoryStore
 import com.example.uplay.download.StoredFile
 import kotlinx.coroutines.Dispatchers
@@ -206,9 +208,7 @@ class HistoryAdapter(
                 notifyDataSetChanged()
                 return
             }
-            val pctO = if (o.totalBytes > 0) ((o.bytesDownloaded * 100) / o.totalBytes).toInt() else -1
-            val pctN = if (n.totalBytes > 0) ((n.bytesDownloaded * 100) / n.totalBytes).toInt() else -1
-            if (o.state != n.state || pctO != pctN || o.message != n.message || o.title != n.title) {
+            if (shouldRebindProgress(o, n)) {
                 notifyItemChanged(i, "progress")
             }
         }
@@ -237,76 +237,21 @@ class HistoryAdapter(
     override fun getItemCount(): Int = items.size
 
     override fun onBindViewHolder(holder: VH, position: Int, payloads: MutableList<Any>) {
-        if (payloads.contains("progress")) {
-            val task = items[position]
-            val pct2 = if (task.totalBytes > 0) ((task.bytesDownloaded * 100) / task.totalBytes).toInt().coerceIn(0, 100) else -1
-            val stateColor2 = when (task.state) {
-                com.example.uplay.download.DownloadState.COMPLETED -> 0xFFFFFFFF
-                com.example.uplay.download.DownloadState.FAILED -> 0xFFBDBDBD
-                com.example.uplay.download.DownloadState.DOWNLOADING, com.example.uplay.download.DownloadState.CONVERTING -> 0xFFE0E0E0
-                com.example.uplay.download.DownloadState.PAUSED -> 0xFF616161
-                com.example.uplay.download.DownloadState.QUEUED -> 0xFF616161
-                com.example.uplay.download.DownloadState.CANCELED -> 0xFF616161
-            }
-            val progressText2 = when (task.state) {
-                com.example.uplay.download.DownloadState.COMPLETED -> "Selesai"
-                com.example.uplay.download.DownloadState.FAILED -> "Gagal: ${task.message.removePrefix("Gagal: ")}"
-                com.example.uplay.download.DownloadState.CANCELED -> "Dibatalkan"
-                com.example.uplay.download.DownloadState.PAUSED -> if (pct2 >= 0) "Dijeda $pct2%" else "Dijeda"
-                com.example.uplay.download.DownloadState.QUEUED -> "Menunggu..."
-                com.example.uplay.download.DownloadState.DOWNLOADING -> if (pct2 >= 0) "Mengunduh $pct2%" else "Mengunduh..."
-                com.example.uplay.download.DownloadState.CONVERTING -> if (task.message.contains("%")) task.message else "Mengonversi..."
-            }
-            holder.tvTitle.text = task.title
-            holder.tvTitle.setTextColor(ContextCompat.getColor(holder.itemView.context, android.R.color.white))
-            val from2 = task.sourceFormatSuffix.ifBlank { "audio" }.uppercase()
-            val uploader2 = if (task.uploader.isNotBlank()) " \u2022 ${task.uploader}" else ""
-            holder.tvMeta.text = "$from2 \u2192 MP3$uploader2"
-            holder.tvMeta.setTextColor(0xFF8A93A3.toInt())
-            holder.tvProgress.text = progressText2
-            holder.tvProgress.setTextColor(stateColor2.toInt())
-            bindProgress(holder, task, pct2)
-            setupActionButtons(holder, task)
-            return
-        }
-        super.onBindViewHolder(holder, position, payloads)
-    }
-
-    private fun bindProgress(holder: VH, task: com.example.uplay.download.DownloadTask, pct: Int) {
-        when (task.state) {
-            com.example.uplay.download.DownloadState.DOWNLOADING, com.example.uplay.download.DownloadState.CONVERTING, com.example.uplay.download.DownloadState.PAUSED -> {
-                holder.progressBar.visibility = View.VISIBLE
-                if (task.state == com.example.uplay.download.DownloadState.CONVERTING) {
-                    holder.progressBar.isIndeterminate = true
-                } else {
-                    holder.progressBar.isIndeterminate = pct < 0
-                    if (pct >= 0) holder.progressBar.progress = pct.coerceIn(0, 100)
-                }
-            }
-            com.example.uplay.download.DownloadState.COMPLETED -> {
-                holder.progressBar.visibility = View.GONE
-                holder.progressBar.isIndeterminate = false
-                holder.progressBar.progress = 100
-            }
-            else -> holder.progressBar.visibility = View.GONE
-        }
+        onBindViewHolder(holder, position)
     }
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val task = items[position]
-        
+        val view = progressViewFor(task)
+
         holder.tvTitle.text = task.title
         holder.tvTitle.setTextColor(ContextCompat.getColor(holder.itemView.context, android.R.color.white))
-        
+
         val fromFmt = task.sourceFormatSuffix.ifBlank { "audio" }.uppercase()
         val uploader = if (task.uploader.isNotBlank()) " \u2022 ${task.uploader}" else ""
         holder.tvMeta.text = "$fromFmt \u2192 MP3$uploader"
         holder.tvMeta.setTextColor(0xFF8A93A3.toInt())
-        
-        val pct = if (task.totalBytes > 0) {
-            ((task.bytesDownloaded * 100) / task.totalBytes).toInt().coerceIn(0, 100)
-        } else -1
-        
+
         val stateColor = when (task.state) {
             com.example.uplay.download.DownloadState.COMPLETED -> 0xFFFFFFFF
             com.example.uplay.download.DownloadState.FAILED -> 0xFFBDBDBD
@@ -315,25 +260,14 @@ class HistoryAdapter(
             com.example.uplay.download.DownloadState.QUEUED -> 0xFF616161
             com.example.uplay.download.DownloadState.CANCELED -> 0xFF616161
         }
-        
-        val progressText = when (task.state) {
-            com.example.uplay.download.DownloadState.COMPLETED -> "Selesai"
-            com.example.uplay.download.DownloadState.FAILED -> "Gagal: ${task.message.removePrefix("Gagal: ")}"
-            com.example.uplay.download.DownloadState.CANCELED -> "Dibatalkan"
-            com.example.uplay.download.DownloadState.PAUSED -> if (pct >= 0) "Dijeda $pct%" else "Dijeda"
-            com.example.uplay.download.DownloadState.QUEUED -> "Menunggu..."
-            com.example.uplay.download.DownloadState.DOWNLOADING -> if (pct >= 0) "Mengunduh $pct%" else "Mengunduh..."
-            com.example.uplay.download.DownloadState.CONVERTING -> if (task.message.contains("%")) task.message else "Mengonversi..."
-        }
-        holder.tvProgress.text = progressText
+        holder.tvProgress.text = view.text
         holder.tvProgress.setTextColor(stateColor.toInt())
 
-        bindProgress(holder, task, pct)
-        
-        // Setup action buttons based on state
+        holder.progressBar.visibility = if (view.barVisible) View.VISIBLE else View.GONE
+        holder.progressBar.isIndeterminate = view.indeterminate
+        if (!view.indeterminate) holder.progressBar.progress = view.percent.coerceIn(0, 100)
+
         setupActionButtons(holder, task)
-        
-        // Show divider except for last item
         holder.divider.visibility = if (position == items.size - 1) View.GONE else View.VISIBLE
     }
 

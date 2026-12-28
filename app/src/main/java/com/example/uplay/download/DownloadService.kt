@@ -253,7 +253,8 @@ class DownloadService : Service() {
 
             val finalFile = if (task.kind == DownloadKind.AUDIO_MP3) {
                 task.state = DownloadState.CONVERTING
-                task.message = "Mengonversi ke MP3..."
+                task.convertPercent = 0
+                task.message = "Mengonversi ke MP3... 0%"
                 saveAndNotify(task)
                 val out = try {
                     AudioToMp3Converter.convertToMp3(
@@ -262,18 +263,19 @@ class DownloadService : Service() {
                         sanitizeBase(task.title),
                         bitrateKbps = 192,
                         onProgress = { p ->
-                        if (rt.cancelRequested) throw CancelledDownloadException()
-                        task.message = p.message
-                        val now = System.currentTimeMillis()
-                        if (now - task.updatedAt >= 300) {
-                            task.updatedAt = now
-                            HistoryStore.upsertDownload(appCtx, task)
+                            if (rt.cancelRequested) throw CancelledDownloadException()
+                            if (rt.pauseRequested) throw PausedDownloadException()
+                            task.convertPercent = p.percent.coerceIn(0, 100)
+                            task.message = p.message
+                            val now = System.currentTimeMillis()
+                            if (task.convertPercent >= 100 || now - task.updatedAt >= 250) {
+                                task.updatedAt = now
+                                saveAndNotify(task)
+                            }
                         }
-                        notifyTask(task)
-                    }
                     )
                 } catch (e: Exception) {
-                    if (e is CancelledDownloadException) throw e
+                    if (e is CancelledDownloadException || e is PausedDownloadException) throw e
                     throw IOException("Konversi gagal, file unduhan utuh. Ketuk Coba lagi untuk melanjutkan konversi tanpa download ulang.", e)
                 }
                 try { partFile.delete() } catch (_: Exception) {}
@@ -504,7 +506,11 @@ class DownloadService : Service() {
                 builder.addAction(0, "Jeda", actionPending(ACTION_PAUSE, task.id))
                 builder.addAction(0, "Batal", actionPending(ACTION_CANCEL, task.id))
             }
-            DownloadState.CONVERTING -> builder.setProgress(0, 0, true)
+            DownloadState.CONVERTING -> {
+                if (task.convertPercent >= 0) builder.setProgress(100, task.convertPercent.coerceIn(0, 100), false) else builder.setProgress(0, 0, true)
+                builder.addAction(0, "Jeda", actionPending(ACTION_PAUSE, task.id))
+                builder.addAction(0, "Batal", actionPending(ACTION_CANCEL, task.id))
+            }
             DownloadState.PAUSED -> {
                 if (pct >= 0) builder.setProgress(100, pct, false) else builder.setProgress(0, 0, false)
                 builder.addAction(0, "Lanjut", actionPending(ACTION_RESUME, task.id))
@@ -566,6 +572,7 @@ class DownloadService : Service() {
         val pf = tempFileFor(applicationContext, task)
         val complete = pf.exists() && pf.length() > 0L && task.totalBytes > 0L && pf.length() == task.totalBytes
         task.state = if (complete) DownloadState.CONVERTING else DownloadState.QUEUED
+        task.convertPercent = if (complete) 0 else -1
         task.message = if (complete) "File utuh, melanjutkan konversi..." else "Menyiapkan ulang..."
         task.updatedAt = System.currentTimeMillis()
         HistoryStore.upsertDownload(applicationContext, task)

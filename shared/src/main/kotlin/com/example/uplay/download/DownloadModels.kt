@@ -34,6 +34,7 @@ data class DownloadTask(
     var state: DownloadState = DownloadState.QUEUED,
     var bytesDownloaded: Long = 0L,
     var totalBytes: Long = -1L,
+    var convertPercent: Int = -1,
     var message: String = "",
     var outputPath: String = "",
     var createdAt: Long = System.currentTimeMillis(),
@@ -66,6 +67,7 @@ data class DownloadTask(
         put("state", state.name)
         put("bytesDownloaded", bytesDownloaded)
         put("totalBytes", totalBytes)
+        put("convertPercent", convertPercent)
         put("message", message)
         put("outputPath", outputPath)
         put("createdAt", createdAt)
@@ -100,6 +102,7 @@ data class DownloadTask(
             state = runCatching { DownloadState.valueOf(o.optString("state")) }.getOrDefault(DownloadState.QUEUED),
             bytesDownloaded = o.optLong("bytesDownloaded", 0L),
             totalBytes = o.optLong("totalBytes", -1L),
+            convertPercent = o.optInt("convertPercent", -1),
             message = o.optString("message"),
             outputPath = o.optString("outputPath"),
             createdAt = o.optLong("createdAt", System.currentTimeMillis()),

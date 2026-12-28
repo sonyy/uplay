@@ -29,7 +29,9 @@ class SegmentedDownloader(private val client: OkHttpClient) {
         val total = probeTotal(url) ?: return false
         if (total < MIN_SEGMENTED_BYTES) return false
 
-        val segSize = (total + threads - 1) / threads
+        val maxByMinSize = ((total + MIN_SEGMENT_BYTES - 1) / MIN_SEGMENT_BYTES).toInt().coerceAtLeast(1)
+        val workerCount = threads.coerceAtLeast(1).coerceAtMost(maxByMinSize)
+        val segSize = (total + workerCount - 1) / workerCount
         val segCount = ((total + segSize - 1) / segSize).toInt()
         val segLens = LongArray(segCount) { i -> minOf(segSize, total - i * segSize) }
         val segFiles = Array(segCount) { i -> File(dir, "$baseName.seg$i") }
@@ -82,12 +84,10 @@ class SegmentedDownloader(private val client: OkHttpClient) {
                 throw err
             }
             is IOException -> {
-                segFiles.forEach { runCatching { it.delete() } }
                 throw err
             }
             null -> Unit
             else -> {
-                segFiles.forEach { runCatching { it.delete() } }
                 throw IOException(err.message ?: "download gagal", err)
             }
         }
@@ -157,40 +157,62 @@ class SegmentedDownloader(private val client: OkHttpClient) {
         downloaded: AtomicLong,
         onChunk: () -> Unit
     ) {
-        if (unsupported.get()) throw UnsupportedRange()
-        val from = segStart + initialWritten
         val to = segStart + segLen - 1
-        val req = baseRequest(url).header("Range", "bytes=$from-$to").build()
         var written = initialWritten
-        client.newCall(req).execute().use { resp ->
-            if (resp.code == 200) {
-                unsupported.set(true)
-                throw UnsupportedRange()
-            }
-            if (resp.code != 206) throw IOException("HTTP ${resp.code}")
-            val rangeStart = resp.header("Content-Range")?.substringAfter("bytes ")?.substringBefore("-")?.trim()?.toLongOrNull()
-            if (rangeStart != null && rangeStart != from) throw IOException("Range tidak cocok ($rangeStart != $from)")
-            val body = resp.body ?: throw IOException("respons kosong")
-            FileOutputStream(file, true).use { fos ->
-                body.byteStream().use { input ->
-                    val buf = ByteArray(128 * 1024)
-                    while (written < segLen) {
-                        if (isCancelled()) throw Cancelled()
-                        if (isPaused()) throw Paused()
-                        if (unsupported.get()) throw UnsupportedRange()
-                        val read = input.read(buf)
-                        if (read == -1) break
-                        val n = minOf(read.toLong(), segLen - written).toInt()
-                        fos.write(buf, 0, n)
-                        written += n
-                        downloaded.addAndGet(n.toLong())
-                        onChunk()
+        var attempt = 0
+        while (written < segLen) {
+            if (isCancelled()) throw Cancelled()
+            if (isPaused()) throw Paused()
+            if (unsupported.get()) throw UnsupportedRange()
+            attempt++
+            try {
+                val from = segStart + written
+                val req = baseRequest(url).header("Range", "bytes=$from-$to").build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.code == 200) {
+                        unsupported.set(true)
+                        throw UnsupportedRange()
+                    }
+                    if (resp.code != 206) throw IOException("HTTP ${resp.code}")
+                    val rangeStart = resp.header("Content-Range")?.substringAfter("bytes ")?.substringBefore("-")?.trim()?.toLongOrNull()
+                    if (rangeStart != null && rangeStart != from) throw IOException("Range tidak cocok ($rangeStart != $from)")
+                    val body = resp.body ?: throw IOException("respons kosong")
+                    FileOutputStream(file, true).use { fos ->
+                        body.byteStream().use { input ->
+                            val buf = ByteArray(128 * 1024)
+                            while (written < segLen) {
+                                if (isCancelled()) throw Cancelled()
+                                if (isPaused()) throw Paused()
+                                if (unsupported.get()) throw UnsupportedRange()
+                                val read = input.read(buf)
+                                if (read == -1) break
+                                val n = minOf(read.toLong(), segLen - written).toInt()
+                                fos.write(buf, 0, n)
+                                written += n
+                                downloaded.addAndGet(n.toLong())
+                                onChunk()
+                            }
+                        }
+                        fos.flush()
                     }
                 }
-                fos.flush()
+                if (written < segLen) throw IOException("segmen terputus ($written/$segLen)")
+            } catch (e: Paused) {
+                throw e
+            } catch (e: Cancelled) {
+                throw e
+            } catch (e: UnsupportedRange) {
+                throw e
+            } catch (e: IOException) {
+                if (attempt >= MAX_SEGMENT_ATTEMPTS || isCancelled() || isPaused()) throw e
+                try {
+                    Thread.sleep(300L * attempt)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw e
+                }
             }
         }
-        if (written < segLen) throw IOException("segmen terputus ($written/$segLen)")
     }
 
     private fun baseRequest(url: String): Request.Builder = Request.Builder()
@@ -202,7 +224,9 @@ class SegmentedDownloader(private val client: OkHttpClient) {
         .header("Origin", ORIGIN)
 
     companion object {
-        private const val MIN_SEGMENTED_BYTES = 8L * 1024 * 1024
+        private const val MIN_SEGMENTED_BYTES = 1L * 1024 * 1024
+        private const val MIN_SEGMENT_BYTES = 512L * 1024
+        private const val MAX_SEGMENT_ATTEMPTS = 4
         private val UA = com.example.uplay.USER_AGENT
         private const val REFERER = "https://www.youtube.com/"
         private const val ORIGIN = "https://www.youtube.com"
