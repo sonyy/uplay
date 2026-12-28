@@ -83,7 +83,6 @@ fun AudioCache.download(context: Context, videoUrl: String, streamUrl: String, f
 
 fun AudioPrefetcher.prefetch(context: Context, entry: PlaylistEntry) = prefetch(context.env, entry)
 fun AudioPrefetcher.prefetchAll(context: Context) = prefetchAll(context.env)
-fun AudioPrefetcher.prioritize(context: Context, entry: PlaylistEntry) = prioritize(context.env, entry)
 suspend fun AudioPrefetcher.ensureCached(context: Context, entry: PlaylistEntry, foreground: Boolean = false): File? = ensureCached(context.env, entry, foreground)
 fun AudioPrefetcher.resolveUrlForStreaming(context: Context, entry: PlaylistEntry, forceRefresh: Boolean = false): String? =
     resolveUrlForStreaming(context.env, entry, forceRefresh)

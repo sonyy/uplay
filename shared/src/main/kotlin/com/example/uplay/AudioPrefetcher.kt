@@ -45,7 +45,6 @@ object AudioPrefetcher {
 
     private val jobs = ConcurrentHashMap<String, Deferred<File?>>()
     private val running: MutableSet<String> = Collections.synchronizedSet(HashSet<String>())
-    @Volatile private var foregroundUrl: String? = null
 
     data class PrefetchProgress(val downloaded: Long, val total: Long)
 
@@ -94,31 +93,6 @@ object AudioPrefetcher {
             .forEach { prefetch(env, it) }
     }
 
-    fun prioritize(env: Env, entry: PlaylistEntry) {
-        if (entry.videoUrl.isBlank()) return
-        val active = entry.videoUrl
-        val toCancel = LinkedHashSet<String>()
-        synchronized(lock) {
-            jobs.entries
-                .filter { (url, _) -> url != active }
-                .forEach { (url, job) ->
-                    if (!job.isCompleted) job.cancel()
-                    jobs.remove(url, job)
-                    running.remove(url)
-                    toCancel.add(url)
-                }
-            val prevForeground = foregroundUrl
-            if (prevForeground != null && prevForeground != active) {
-                toCancel.add(prevForeground)
-                foregroundUrl = null
-            }
-        }
-        toCancel.forEach {
-            AudioCache.cancel(it)
-            setProgress(it, null)
-        }
-    }
-
     fun cancel(videoUrl: String) {
         if (videoUrl.isBlank()) return
         synchronized(lock) {
@@ -127,7 +101,6 @@ object AudioPrefetcher {
                 jobs.remove(videoUrl, job)
             }
             running.remove(videoUrl)
-            if (foregroundUrl == videoUrl) foregroundUrl = null
         }
         AudioCache.cancel(videoUrl)
         setProgress(videoUrl, null)
@@ -141,18 +114,6 @@ object AudioPrefetcher {
 
         val url = entry.videoUrl
         val job = synchronized(lock) {
-            if (foreground) {
-                val prev = foregroundUrl
-                if (prev != null && prev != url) {
-                    AudioCache.cancel(prev)
-                    jobs[prev]?.let { prevJob ->
-                        if (!prevJob.isCompleted) prevJob.cancel()
-                        jobs.remove(prev, prevJob)
-                    }
-                    running.remove(prev)
-                }
-                foregroundUrl = url
-            }
             val existing = jobs[url]
             if (existing != null) {
                 if (foreground && !running.contains(url) && !existing.isCompleted) {

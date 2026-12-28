@@ -761,46 +761,17 @@ class ExoPlaybackService : Service() {
             return
         }
 
-        AudioPrefetcher.prioritize(appCtx, entry)
         // Streaming path: play from URL immediately (progressive), download to cache in parallel.
         scope.launch {
+            val streamUrl: String?
+            val plan: PostResolvePlan
             try {
-                val streamUrl = withTimeoutOrNull(30_000L) {
+                streamUrl = withTimeoutOrNull(30_000L) {
                     kotlinx.coroutines.withContext(Dispatchers.IO) {
                         AudioPrefetcher.resolveUrlForStreaming(appCtx, entry)
                     }
                 }
-                if (currentGen != playGeneration) return@launch
-                // Refresh entry after possible resolve (streamUrl may have been updated)
-                val refreshedEntry = PlaylistStore.queueEntries(appCtx).firstOrNull { it.videoUrl == entry.videoUrl }
-                    ?: PlaylistStore.playlists(appCtx).flatMap { it.entries }.firstOrNull { it.videoUrl == entry.videoUrl }
-                    ?: entry
-                val uriToPlay = streamUrl
-                if (!uriToPlay.isNullOrBlank()) {
-                    val mediaItem = MediaItem.fromUri(uriToPlay)
-                        .buildUpon()
-                        .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
-                            .setTitle(refreshedEntry.title)
-                            .setArtist(refreshedEntry.uploader)
-                            .build())
-                        .build()
-                    withContext(Dispatchers.Main) {
-                        if (currentGen == playGeneration) {
-                            try {
-                                exoPlayer?.setMediaItem(mediaItem)
-                                exoPlayer?.prepare()
-                                exoPlayer?.playWhenReady = true
-                            } catch (t: Exception) {
-                                CrashLogger.log(appCtx, t, "stream setMediaItem")
-                                publishError("Gagal memuat audio: ${t.message ?: t.javaClass.simpleName}")
-                                stopSelf()
-                            }
-                        }
-                    }
-                    // Cache in background without blocking playback
-                    scope.launch { runCatching { AudioPrefetcher.ensureCached(appCtx, refreshedEntry, foreground = false) } }
-                    return@launch
-                }
+                plan = postResolvePlaybackPlan(streamUrl, currentGen == playGeneration)
             } catch (t: Exception) {
                 if (t is CancellationException) throw t
                 if (currentGen == playGeneration) {
@@ -810,6 +781,37 @@ class ExoPlaybackService : Service() {
                 }
                 return@launch
             }
+            // Refresh entry after possible resolve (streamUrl may have been updated)
+            val refreshedEntry = PlaylistStore.queueEntries(appCtx).firstOrNull { it.videoUrl == entry.videoUrl }
+                ?: PlaylistStore.playlists(appCtx).flatMap { it.entries }.firstOrNull { it.videoUrl == entry.videoUrl }
+                ?: entry
+            if (plan.cacheInBackground) {
+                scope.launch { runCatching { AudioPrefetcher.ensureCached(appCtx, refreshedEntry, foreground = false) } }
+            }
+            if (plan.playStreamNow && streamUrl != null) {
+                val mediaItem = MediaItem.fromUri(streamUrl)
+                    .buildUpon()
+                    .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
+                        .setTitle(refreshedEntry.title)
+                        .setArtist(refreshedEntry.uploader)
+                        .build())
+                    .build()
+                withContext(Dispatchers.Main) {
+                    if (currentGen == playGeneration) {
+                        try {
+                            exoPlayer?.setMediaItem(mediaItem)
+                            exoPlayer?.prepare()
+                            exoPlayer?.playWhenReady = true
+                        } catch (t: Exception) {
+                            CrashLogger.log(appCtx, t, "stream setMediaItem")
+                            publishError("Gagal memuat audio: ${t.message ?: t.javaClass.simpleName}")
+                            stopSelf()
+                        }
+                    }
+                }
+                return@launch
+            }
+            if (!plan.downloadThenPlay) return@launch
             // Fallback: download fully then play local file
             var file = withTimeoutOrNull(FOREGROUND_TIMEOUT_MS) {
                 AudioPrefetcher.ensureCached(appCtx, entry, foreground = true)
