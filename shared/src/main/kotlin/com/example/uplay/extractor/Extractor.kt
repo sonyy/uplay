@@ -197,6 +197,23 @@ object Extractor {
         return primary
     }
 
+    fun getAudioStream(videoUrl: String): StreamBundle {
+        val primary = try {
+            newPipeStream(videoUrl)
+        } catch (e: Exception) {
+            val message = e.message ?: e.toString()
+            if (!isTransientStreamFailure(message)) throw e
+            return fallbackAudioOnly(videoUrl) ?: throw e
+        }
+        if (primary.audios.isNotEmpty()) return primary
+        return fallbackAudioOnly(videoUrl) ?: primary
+    }
+
+    private fun fallbackAudioOnly(videoUrl: String): StreamBundle? {
+        val fb = fallbackStream(videoUrl) ?: return null
+        return fb.takeIf { it.audios.isNotEmpty() }
+    }
+
     private fun newPipeStream(videoUrl: String): StreamBundle {
         val info = StreamInfo.getInfo(service, videoUrl)
         val progressive = info.videoStreams

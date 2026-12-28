@@ -79,13 +79,13 @@ fun AudioCache.fileFor(context: Context, videoUrl: String, formatSuffix: String?
 fun AudioCache.existing(context: Context, entry: PlaylistEntry): File? = existing(context.env, entry)
 fun AudioCache.isCached(context: Context, entry: PlaylistEntry): Boolean = isCached(context.env, entry)
 fun AudioCache.delete(context: Context, entry: PlaylistEntry) = delete(context.env, entry)
-fun AudioCache.download(context: Context, videoUrl: String, streamUrl: String, formatSuffix: String?, onProgress: ((downloaded: Long, total: Long) -> Unit)? = null): File? = download(context.env, videoUrl, streamUrl, formatSuffix, onProgress)
+fun AudioCache.download(context: Context, videoUrl: String, streamUrl: String, formatSuffix: String?, onProgress: ((downloaded: Long, total: Long) -> Unit)? = null): File? = download(context.env, videoUrl, streamUrl, formatSuffix, onProgress = onProgress)
 
 fun AudioPrefetcher.prefetch(context: Context, entry: PlaylistEntry) = prefetch(context.env, entry)
 fun AudioPrefetcher.prefetchAll(context: Context) = prefetchAll(context.env)
 suspend fun AudioPrefetcher.ensureCached(context: Context, entry: PlaylistEntry, foreground: Boolean = false): File? = ensureCached(context.env, entry, foreground)
-fun AudioPrefetcher.resolveUrlForStreaming(context: Context, entry: PlaylistEntry, forceRefresh: Boolean = false): String? =
-    resolveUrlForStreaming(context.env, entry, forceRefresh)
+suspend fun AudioPrefetcher.resolveUrlForStreaming(context: Context, entry: PlaylistEntry, forceRefresh: Boolean = false, excludeUrls: Set<String> = emptySet()): String? =
+    resolveUrlForStreaming(context.env, entry, forceRefresh, excludeUrls)
 
 // ---------------------------------------------------------------------
 // NetworkPolicy overloads

@@ -46,22 +46,36 @@ object AudioCache {
     fun fileFor(env: Env, videoUrl: String, formatSuffix: String?): File =
         File(dir(env), fileName(videoUrl, formatSuffix))
 
+    private val COMPLETE_AUDIO_EXTENSIONS = setOf(
+        "m4a", "mp4", "webm", "opus", "ogg", "mp3", "aac", "wav", "flac"
+    )
+
+    fun isCompleteAudioFile(f: File): Boolean {
+        if (!isUsable(f)) return false
+        val lowerName = f.name.lowercase()
+        if (lowerName.contains(".seg") || lowerName.contains(".part") || lowerName.endsWith(".tmp")) return false
+        return f.extension.lowercase() in COMPLETE_AUDIO_EXTENSIONS
+    }
+
+    fun segmentBaseName(videoUrl: String, formatSuffix: String?): String =
+        fileName(videoUrl, formatSuffix)
+
     private fun isUsable(f: File): Boolean =
         f.exists() && f.length() > 0 && f.canRead()
 
     fun findCachedInDir(dir: File, videoUrl: String, formatSuffix: String?): File? {
         val exact = File(dir, fileName(videoUrl, formatSuffix))
-        if (isUsable(exact)) return exact
+        if (isCompleteAudioFile(exact)) return exact
         val prefix = sha1(videoUrl) + "."
         return dir.listFiles()
-            ?.filter { it.name.startsWith(prefix) && !it.name.contains(".part.") && isUsable(it) }
+            ?.filter { it.name.startsWith(prefix) && isCompleteAudioFile(it) }
             ?.maxByOrNull { it.lastModified() }
     }
 
     fun existing(env: Env, entry: PlaylistEntry): File? {
         entry.localPath?.takeIf { it.isNotBlank() }?.let { p ->
             val f = File(p)
-            if (isUsable(f)) return f
+            if (isCompleteAudioFile(f)) return f
         }
         return findCachedInDir(dir(env), entry.videoUrl, entry.formatSuffix)
     }
@@ -99,15 +113,18 @@ object AudioCache {
         videoUrl: String,
         streamUrl: String,
         formatSuffix: String?,
+        isCancelled: () -> Boolean = { false },
         onProgress: ((downloaded: Long, total: Long) -> Unit)? = null
     ): File? {
+        if (isCancelled()) return null
         val dir = dir(env)
         val target = File(dir, fileName(videoUrl, formatSuffix))
         findCachedInDir(dir, videoUrl, formatSuffix)?.let { return it }
         synchronized(lockFor(videoUrl)) {
+            if (isCancelled()) return null
             findCachedInDir(dir, videoUrl, formatSuffix)?.let { return it }
             val tmp = File(dir, target.name + ".part." + System.nanoTime())
-            val cancelledFlag = { cancelled.contains(videoUrl) }
+            val cancelledFlag = { cancelled.contains(videoUrl) || isCancelled() }
             val pausedFlag = { false }
             return try {
                 cancelled.remove(videoUrl)
@@ -115,7 +132,7 @@ object AudioCache {
                     SegmentedDownloader(client).download(
                         url = streamUrl,
                         dir = dir,
-                        baseName = target.nameWithoutExtension,
+                        baseName = segmentBaseName(videoUrl, formatSuffix),
                         destPart = tmp,
                         threads = parallelThreads(),
                         isCancelled = cancelledFlag,
@@ -162,7 +179,7 @@ object AudioCache {
                                 var done = 0L
                                 var lastNotify = 0L
                                 while (true) {
-                                    if (cancelled.contains(videoUrl)) {
+                                    if (cancelledFlag()) {
                                         tmp.delete()
                                         return null
                                     }

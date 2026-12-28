@@ -4,18 +4,21 @@ import com.example.uplay.env.Env
 import com.example.uplay.extractor.AudioOption
 import com.example.uplay.extractor.Extractor
 import com.example.uplay.extractor.isTransientStreamFailure
-import com.example.uplay.extractor.preferOriginalLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.io.File
@@ -71,7 +74,7 @@ object AudioPrefetcher {
         if (v.startsWith("content://") || v.startsWith("file://")) return true
         if (!entry.localUri.isNullOrBlank()) return true
         val p = entry.localPath
-        return !p.isNullOrBlank() && java.io.File(p).let { it.exists() && it.canRead() }
+        return !p.isNullOrBlank() && AudioCache.isCompleteAudioFile(java.io.File(p))
     }
 
     fun prefetch(env: Env, entry: PlaylistEntry) {
@@ -114,18 +117,7 @@ object AudioPrefetcher {
 
         val url = entry.videoUrl
         val job = synchronized(lock) {
-            val existing = jobs[url]
-            if (existing != null) {
-                if (foreground && !running.contains(url) && !existing.isCompleted) {
-                    existing.cancel()
-                    jobs.remove(url, existing)
-                    startJob(env, entry, foreground = true)
-                } else {
-                    existing
-                }
-            } else {
-                startJob(env, entry, foreground)
-            }
+            jobs[url] ?: startJob(env, entry, foreground)
         }
 
         return try {
@@ -139,45 +131,38 @@ object AudioPrefetcher {
 
     private fun startJob(env: Env, entry: PlaylistEntry, foreground: Boolean): Deferred<File?> {
         val url = entry.videoUrl
+        running.add(url)
         val deferred = scope.async {
             if (foreground) {
-                running.add(url)
-                try {
-                    downloadToCache(env, entry)
-                } finally {
-                    running.remove(url)
-                }
+                downloadToCache(env, entry)
             } else {
                 backgroundGate.withPermit {
-                    running.add(url)
-                    try {
-                        downloadToCache(env, entry)
-                    } finally {
-                        running.remove(url)
-                    }
+                    downloadToCache(env, entry)
                 }
             }
         }
         jobs[url] = deferred
         deferred.invokeOnCompletion {
-            jobs.remove(url, deferred)
+            synchronized(lock) {
+                running.remove(url)
+                jobs.remove(url, deferred)
+            }
             setProgress(url, null)
         }
         return deferred
     }
 
-    private fun resolvePreferred(videoUrl: String, env: Env? = null): AudioOption? {
+    private fun resolvePreferred(videoUrl: String, excludeUrls: Set<String> = emptySet()): AudioOption? {
+        val nowSec = System.currentTimeMillis() / 1000L
         repeat(2) {
-            val result = runCatching { Extractor.getStream(videoUrl).audios }
+            val result = runCatching { Extractor.getAudioStream(videoUrl).audios }
             val audios = result.getOrNull()
             if (audios != null) {
-                val chosen = preferOriginalLanguage(audios)
+                val chosen = pickAudioOptionExcluding(audios, excludeUrls, nowSec)
                 if (chosen != null) return chosen
+                if (audios.isNotEmpty()) return null
             } else {
                 val error = result.exceptionOrNull() ?: IllegalStateException("resolve: no audios")
-                if (env != null) {
-                    env.crashLog(error, "resolve audio")
-                }
                 if (!isTransientStreamFailure(error.message ?: error.toString())) return null
             }
         }
@@ -192,26 +177,31 @@ object AudioPrefetcher {
 
     // Resolve a playable stream URL for ExoPlayer progressive streaming.
     // Returns existing cached streamUrl if present and trusted, otherwise resolves fresh.
-    fun resolveUrlForStreaming(env: Env, entry: PlaylistEntry, forceRefresh: Boolean = false): String? {
-        var e = latestEntry(env, entry.videoUrl) ?: entry
-        if (!e.videoUrl.startsWith("http")) return null
+    suspend fun resolveUrlForStreaming(
+        env: Env,
+        entry: PlaylistEntry,
+        forceRefresh: Boolean = false,
+        excludeUrls: Set<String> = emptySet()
+    ): String? = withContext(Dispatchers.IO) {
+        coroutineContext.ensureActive()
+        val e = latestEntry(env, entry.videoUrl) ?: entry
+        if (!e.videoUrl.startsWith("http")) return@withContext null
         val cachedUrl = e.streamUrl
-        if (!forceRefresh && !cachedUrl.isNullOrBlank()) {
+        if (!forceRefresh && !cachedUrl.isNullOrBlank() && cachedUrl !in excludeUrls) {
             val needsRefresh = e.trackType != null && e.trackType != "ORIGINAL"
-            // Never reuse a signed googlevideo URL that is (nearly) expired: that is the
-            // intermittent source of the HTTP 403 "Gagal memuat audio" errors.
             if (!needsRefresh && com.example.uplay.extractor.isCachedStreamPlayable(cachedUrl, System.currentTimeMillis() / 1000L)) {
-                // Propagate first: the caller may be adding this video to a custom
-                // playlist whose copy is still pointer-less (MAIN-only lookup above).
                 PlaylistStore.updateStreamUrl(env, e.videoUrl, cachedUrl, e.locale, e.trackType, e.formatSuffix)
-                return cachedUrl
+                return@withContext cachedUrl
             }
         }
-        val chosen = resolvePreferred(e.videoUrl, env) ?: return null
+        val chosen = resolvePreferred(e.videoUrl, excludeUrls) ?: return@withContext null
+        coroutineContext.ensureActive()
         val url = chosen.url
-        if (!isValidHttpUrl(url)) return null
+        if (!isValidHttpUrl(url) || !isFreshStreamUrlUsable(url, excludeUrls, System.currentTimeMillis() / 1000L)) {
+            return@withContext null
+        }
         PlaylistStore.updateStreamUrl(env, e.videoUrl, url!!, chosen.locale, chosen.trackType, chosen.formatSuffix)
-        return url
+        url
     }
 
     // A resolved stream URL that is blank or unparseable must never reach ExoPlayer/OkHttp
@@ -223,6 +213,8 @@ object AudioPrefetcher {
     }
 
     private suspend fun downloadToCache(env: Env, original: PlaylistEntry): File? {
+        val scopeJob = currentCoroutineContext()[Job]
+        val isCancelledNow: () -> Boolean = { scopeJob?.isActive == false }
         var entry = latestEntry(env, original.videoUrl) ?: original
 
         // Re-resolve only if we don't have a streamUrl yet (first play) OR if we know the
@@ -233,7 +225,8 @@ object AudioPrefetcher {
             (entry.streamUrl != null && com.example.uplay.extractor.isSignedStreamExpired(entry.streamUrl!!, System.currentTimeMillis() / 1000L)) ||
             !isValidHttpUrl(entry.streamUrl)
         if (shouldReResolve) {
-            val chosen = resolvePreferred(entry.videoUrl, env)
+            val chosen = resolvePreferred(entry.videoUrl)
+            coroutineContext.ensureActive()
             val chosenUrl = chosen?.url
             if (!chosenUrl.isNullOrBlank() && isValidHttpUrl(chosenUrl) &&
                 (entry.streamUrl.isNullOrBlank() || chosen?.trackType == "ORIGINAL" ||
@@ -247,23 +240,27 @@ object AudioPrefetcher {
         val url = entry.streamUrl
         if (url.isNullOrBlank()) return null
 
-        var file = AudioCache.download(env, entry.videoUrl, url, entry.formatSuffix) { done, total ->
+        var file = AudioCache.download(env, entry.videoUrl, url, entry.formatSuffix, isCancelled = isCancelledNow) { done, total ->
             setProgress(entry.videoUrl, PrefetchProgress(done, total))
         }
-        if (!coroutineContext.isActive) return null
-        if (file == null) {
+        coroutineContext.ensureActive()
+        if (file == null && coroutineContext.isActive) {
+            val failedUrl = url
             file = runCatching {
-                val chosen = resolvePreferred(entry.videoUrl, env) ?: return@runCatching null
+                val chosen = resolvePreferred(entry.videoUrl, excludeUrls = setOf(failedUrl)) ?: return@runCatching null
+                coroutineContext.ensureActive()
                 val fresh = chosen.url ?: return@runCatching null
+                if (fresh == failedUrl) return@runCatching null
                 PlaylistStore.updateStreamUrl(env, entry.videoUrl, fresh, chosen.locale, chosen.trackType, chosen.formatSuffix)
                 val refreshed = latestEntry(env, entry.videoUrl) ?: entry
-                AudioCache.download(env, refreshed.videoUrl, fresh, refreshed.formatSuffix) { done, total ->
+                AudioCache.download(env, refreshed.videoUrl, fresh, refreshed.formatSuffix, isCancelled = isCancelledNow) { done, total ->
                     setProgress(refreshed.videoUrl, PrefetchProgress(done, total))
                 }
             }.getOrNull()
+            coroutineContext.ensureActive()
         }
-        val cached: File? = file
-        if (cached != null) {
+        val cached: File? = file?.takeIf { AudioCache.isCompleteAudioFile(it) }
+        if (cached != null && coroutineContext.isActive) {
             val destination = folderLinkedDestinationForEntry(env, entry)
             val folderPl = if (destination == AudioDownloadDestination.PLAYLIST_FOLDER) {
                 PlaylistStore.playlists(env).firstOrNull { p ->
@@ -294,6 +291,7 @@ object AudioPrefetcher {
                     runCatching { env.saver.write(cached, "$base.$ext", mime) }.getOrNull()
                 else -> null
             }
+            coroutineContext.ensureActive()
             val resolved = saved ?: cached
             PlaylistStore.updateLocalPath(env, entry.videoUrl, resolved.absolutePath)
         }

@@ -632,7 +632,7 @@ class PlaylistActivity : AppCompatActivity() {
         if (isVideoEntry(entry)) {
             openVideo(entry)
         } else {
-            AudioStreamPlayerFacade.playFromPlaylist(this, hit.playlistId, index)
+            AudioStreamPlayerFacade.playFromPlaylist(this, hit.playlistId, index, entry.videoUrl)
         }
     }
 
@@ -681,7 +681,7 @@ class PlaylistActivity : AppCompatActivity() {
             } else {
                 playlist.currentIndex.takeIf { it in playlist.entries.indices } ?: 0
             }
-            AudioStreamPlayerFacade.playFromPlaylist(this, playlist.id, idx)
+            AudioStreamPlayerFacade.playFromPlaylist(this, playlist.id, idx, playlist.entries.getOrNull(idx)?.videoUrl)
         }
         Toast.makeText(this, "Memutar playlist aktif", Toast.LENGTH_SHORT).show()
         updatePlayAllButtonIcon()
@@ -888,7 +888,7 @@ class PlaylistActivity : AppCompatActivity() {
         when (rowTapAction(rowPlaybackFor(entry.videoUrl, st))) {
             RowTapAction.PAUSE_CURRENT -> AudioStreamPlayerFacade.toggleCurrent(this)
             RowTapAction.RESUME_CURRENT -> AudioStreamPlayerFacade.resume(this)
-            RowTapAction.RESTART_TRACK -> AudioStreamPlayerFacade.playFromPlaylist(this, playlist.id, position)
+            RowTapAction.RESTART_TRACK -> AudioStreamPlayerFacade.playFromPlaylist(this, playlist.id, position, entry.videoUrl)
         }
     }
 

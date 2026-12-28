@@ -28,11 +28,12 @@ object AudioStreamPlayerFacade {
         ContextCompat.startForegroundService(context, intent)
     }
 
-    fun playFromPlaylist(context: Context, playlistId: String, index: Int) {
+    fun playFromPlaylist(context: Context, playlistId: String, index: Int, videoUrl: String? = null) {
         val intent = Intent(context, ExoPlaybackService::class.java).apply {
             action = ExoPlaybackService.ACTION_PLAY_INDEX
             putExtra(ExoPlaybackService.EXTRA_PLAYLIST_ID, playlistId)
             putExtra(ExoPlaybackService.EXTRA_INDEX, index)
+            if (!videoUrl.isNullOrBlank()) putExtra(ExoPlaybackService.EXTRA_VIDEO_URL, videoUrl)
         }
         ContextCompat.startForegroundService(context, intent)
     }
