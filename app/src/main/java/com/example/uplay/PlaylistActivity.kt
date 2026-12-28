@@ -617,8 +617,14 @@ class PlaylistActivity : AppCompatActivity() {
         render()
         if (hit.kind != PlaylistSearchHit.Kind.MEDIA) return
         val entry = hit.entry ?: return
-        val index = hit.entryIndex
-        if (index !in currentPlaylist().entries.indices) return
+        // Resolve the entry by its stable identity (videoUrl), not by the index
+        // captured at search time — the playlist may have been reordered/modified
+        // between search and tap, which otherwise plays a different song.
+        val currentEntries = currentPlaylist().entries
+        val index = currentEntries.indexOfFirst { it.videoUrl == entry.videoUrl }
+            .takeIf { it >= 0 } ?: hit.entryIndex
+        if (index !in currentEntries.indices) return
+        if (currentEntries.getOrNull(index)?.videoUrl != entry.videoUrl) return
         binding.recycler.post {
             (binding.recycler.layoutManager as? LinearLayoutManager)
                 ?.scrollToPositionWithOffset(index, 12)
