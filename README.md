@@ -26,6 +26,29 @@ Aplikasi Android sederhana untuk:
 - Download & convert audio ke MP3 ke `Download/Uplay/`
 - Opsi simpan audio file asli (tanpa convert)
 
+## UI/UIX Testing (APK)
+
+Tools yang dipakai (sudah terpasang di environment ini):
+- **Maestro**: `~/.maestro/bin/maestro` (declarative UI smoke test)
+- **scrcpy**: `~/.local/bin/scrcpy` (live screen mirror / manual UIX check)
+- **ADB**: `$ANDROID_HOME/platform-tools/adb`
+
+Smoke flow: `/home/ubuntu/maestro/uplay-smoke.yaml`
+
+Jalankan saat ada device/emulator Android yang terhubung:
+```bash
+export ANDROID_HOME=/home/ubuntu/android-sdk
+export PATH="$PATH:$HOME/.maestro/bin:$HOME/.local/bin:$ANDROID_HOME/platform-tools"
+adb devices
+adb install -r /home/ubuntu/Uplay-debug.apk
+MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true MAESTRO_CLI_NO_ANALYTICS=1 \
+  maestro test /home/ubuntu/maestro/uplay-smoke.yaml --format NOOP
+# opsional: mirror manual
+scrcpy --serial <device-id>
+```
+
+Catatan: di VPS tanpa KVM/device USB, emulator x86_64 tidak bisa boot; catat blocker dan jangan klaim test UI pass.
+
 ## Build
 Project ini adalah project Gradle Android (Kotlin).
 
