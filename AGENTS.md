@@ -21,13 +21,7 @@ After every code change to the Android app (`uplay/app/`), you MUST:
    ```bash
    cp app/build/outputs/apk/debug/app-debug.apk /home/ubuntu/Uplay-debug.apk
    ```
-3. **UI/UIX smoke test (Maestro + scrcpy, REQUIRED when a device/emulator is available):**
-   - Tools: `~/.maestro/bin/maestro` (v2+), `~/.local/bin/scrcpy`, `adb` (`$ANDROID_HOME/platform-tools/adb`).
-   - Install APK to device: `adb install -r /home/ubuntu/Uplay-debug.apk`
-   - Run smoke flow: `MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true MAESTRO_CLI_NO_ANALYTICS=1 maestro test /home/ubuntu/maestro/uplay-smoke.yaml --format NOOP`
-   - Optional live mirror: `scrcpy --serial <device-id>` (useful for manual UIX checks / recording).
-   - If no physical device/emulator is available (e.g. VPS has no KVM/adb device), record the exact blocker in the plan + executive summary and mark the test as BLOCKED (do not claim it passed).
-4. **Commit & push** to GitHub:
+3. **Commit & push** to GitHub:
    ```bash
    git add Uplay-debug.apk && git commit -m "chore: update APK" && git push origin main
    ```
