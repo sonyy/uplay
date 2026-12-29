@@ -109,7 +109,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnLoadMore.visibility = View.GONE
         binding.swipeRefresh.setOnRefreshListener {
             if (currentQuery.isNotBlank()) doSearch() else {
-                loadHomeSuggestions()
+                restoreOrLoadHome(isPullToRefresh = true)
             }
         }
         binding.btnHeaderHome.setOnClickListener {
@@ -117,7 +117,7 @@ class MainActivity : AppCompatActivity() {
             currentQuery = ""
             items.clear()
             adapter.notifyDataSetChanged()
-            loadHomeSuggestions()
+            restoreOrLoadHome(isPullToRefresh = false)
         }
         binding.btnDownloads.setOnClickListener { showDownloadHistory() } // opens Daftar Convert
         binding.btnPlaylist.setOnClickListener {
@@ -130,7 +130,7 @@ class MainActivity : AppCompatActivity() {
         }
         setupSuggestions()
 
-        loadHomeSuggestions()
+        restoreOrLoadHome(isPullToRefresh = false)
         resumeIncompleteDownloads()
         binding.root.post { showLastCrashIfAny() }
 
@@ -437,6 +437,23 @@ class MainActivity : AppCompatActivity() {
         fetchSearch(reset = false)
     }
 
+    private fun restoreOrLoadHome(isPullToRefresh: Boolean) {
+        val cached = HomeResultsStore.get(this.env)
+        if (HomeResultsPolicy.shouldFetchHome(
+                cachedCount = cached.size,
+                visibleCount = items.size,
+                pullToRefresh = isPullToRefresh
+            )) {
+            loadHomeSuggestions()
+        } else if (items.isEmpty() && cached.isNotEmpty()) {
+            items.addAll(cached)
+            adapter.notifyDataSetChanged()
+            binding.btnLoadMore.visibility = View.GONE
+            binding.emptyState.text = ""
+            binding.emptyState.visibility = View.GONE
+        }
+    }
+
     private fun loadHomeSuggestions() {
         if (loading) return
         if (!NetworkPolicy.canUseNetwork(this)) return
@@ -478,9 +495,12 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                items.clear()
-                items.addAll(suggestionItems)
-                adapter.notifyDataSetChanged()
+                if (suggestionItems.isNotEmpty()) {
+                    items.clear()
+                    items.addAll(suggestionItems)
+                    adapter.notifyDataSetChanged()
+                    HomeResultsStore.save(this@MainActivity.env, suggestionItems)
+                }
                 binding.btnLoadMore.visibility = View.GONE
                 binding.emptyState.text = ""
                 binding.emptyState.visibility = View.GONE
@@ -614,7 +634,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (currentQuery.isBlank() && items.isEmpty()) {
-            loadHomeSuggestions()
+            restoreOrLoadHome(isPullToRefresh = false)
         }
         // Many OEM "island" taps simply relaunch the app with the launcher intent, which
         // lands on this screen while the video is still alive below/behind the task.
