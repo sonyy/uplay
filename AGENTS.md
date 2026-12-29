@@ -3,9 +3,8 @@
 ## Infrastructure secrets: never commit
 
 - This repository is public. Never write into tracked files, print into tracked files, or commit the VPS public IP, the crash-report port, the shared token, or the full endpoint URL.
-- Those values belong only in gitignored files: `local.properties` (keys `crash.endpoint`, `crash.token`) and `crash-server/config.local.json` (`port`, `token`).
-- Application and server code must read them from those files or from environment variables (`PORT`, `CRASH_TOKEN`). Never hardcode them in source.
-- When adding anything that talks to the crash endpoint, keep the same indirection; do not inline the values.
+- The app reads the crash endpoint + token from the in-app Settings screen at runtime (stored in `uplay_settings` prefs) — they are never baked into the build, so the committed APK stays secret-free. The server reads `port`/`token` from gitignored `crash-server/config.local.json` (or `PORT`/`CRASH_TOKEN` env).
+- Never hardcode or `buildConfigField` these values in source, and never commit them. When adding anything that talks to the crash endpoint, read the config from `CrashReporter` (which reads the setting); do not inline the values.
 
 ## ⚡ Android APK Build & Push Rule (HARD)
 

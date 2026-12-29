@@ -88,6 +88,16 @@ class SettingsActivity : AppCompatActivity() {
         loadCurrentPath()
         binding.switchMobileData.isChecked = NetworkPolicy.allowMobileData(this)
         binding.switchAutoSavePrefetch.isChecked = NetworkPolicy.autoSavePrefetch(this)
+        binding.etCrashEndpoint.setText(CrashReporter.endpoint(this))
+        binding.etCrashToken.setText(CrashReporter.token(this))
+        binding.btnSaveCrashConfig.setOnClickListener {
+            CrashReporter.setConfig(
+                this,
+                binding.etCrashEndpoint.text.toString(),
+                binding.etCrashToken.text.toString()
+            )
+            Toast.makeText(this, "Konfigurasi laporan crash disimpan", Toast.LENGTH_SHORT).show()
+        }
         binding.btnClearSearchHistory.setOnClickListener {
             androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("Hapus semua riwayat?")

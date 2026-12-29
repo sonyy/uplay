@@ -1,14 +1,8 @@
 import java.io.File
-import java.util.Properties
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-}
-
-val localProps = Properties().apply {
-    val f = rootProject.file("local.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
 }
 
 android {
@@ -21,8 +15,6 @@ android {
         targetSdk = 34
         versionCode = 19
         versionName = "1.17"
-        buildConfigField("String", "CRASH_ENDPOINT", "\"${localProps.getProperty("crash.endpoint", "")}\"")
-        buildConfigField("String", "CRASH_TOKEN", "\"${localProps.getProperty("crash.token", "")}\"")
     }
 
     buildTypes {

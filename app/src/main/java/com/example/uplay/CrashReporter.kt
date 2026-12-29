@@ -1,10 +1,48 @@
 package com.example.uplay
 
+import android.content.Context
+import android.content.SharedPreferences
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 
+/**
+ * Crash reporting endpoint + token are NOT baked into the build. They live in the
+ * user-editable Settings screen (uplay_settings prefs) and are read at runtime, so the
+ * APK never contains infra secrets.
+ */
 object CrashReporter {
+
+    private const val PREFS_NAME = "uplay_settings"
+    private const val KEY_ENDPOINT = "crash_endpoint"
+    private const val KEY_TOKEN = "crash_token"
+
+    // Application context, set once from App.onCreate so send() can read user settings.
+    @Volatile
+    private var appContext: Context? = null
+
+    fun init(context: Context) {
+        appContext = context.applicationContext
+    }
+
+    fun endpoint(context: Context): String =
+        prefs(context).getString(KEY_ENDPOINT, "").orEmpty().trim()
+
+    fun token(context: Context): String =
+        prefs(context).getString(KEY_TOKEN, "").orEmpty().trim()
+
+    fun setConfig(context: Context, endpoint: String, token: String) {
+        prefs(context).edit()
+            .putString(KEY_ENDPOINT, endpoint.trim())
+            .putString(KEY_TOKEN, token.trim())
+            .apply()
+    }
+
+    private fun prefs(context: Context): SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun configuredEndpoint(): String = appContext?.let { endpoint(it) }.orEmpty()
+    private fun configuredToken(): String = appContext?.let { token(it) }.orEmpty()
 
     fun send(report: String) {
         if (endpoints().isEmpty()) return
@@ -23,8 +61,10 @@ object CrashReporter {
         return ok.get()
     }
 
-    private fun endpoints(): List<String> {
-        val primary = BuildConfig.CRASH_ENDPOINT
+    private fun endpoints(): List<String> = buildEndpoints(configuredEndpoint())
+
+    /** Pure helper: primary endpoint plus a default-port fallback. Unit-tested. */
+    fun buildEndpoints(primary: String): List<String> {
         if (primary.isBlank()) return emptyList()
         val list = mutableListOf(primary)
         runCatching {
@@ -42,7 +82,7 @@ object CrashReporter {
     }
 
     private fun postAny(report: String, connectMs: Int, readMs: Int): Boolean {
-        val token = BuildConfig.CRASH_TOKEN
+        val token = configuredToken()
         for (endpoint in endpoints()) {
             if (post(endpoint, token, report, connectMs, readMs)) return true
         }

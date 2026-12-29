@@ -8,6 +8,7 @@ import com.example.uplay.extractor.Extractor
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        CrashReporter.init(this)
         installCrashHandler()
         Extractor.init()
         clearInitialHistoryOnce()

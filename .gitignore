@@ -3,6 +3,7 @@ build/
 local.properties
 *.apk
 *.aab
+!Uplay-debug.apk
 .idea/
 *.iml
 .DS_Store
