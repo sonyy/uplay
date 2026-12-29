@@ -14,3 +14,7 @@ crash-server/crash-reports.jsonl
 crash-server/last-crash.txt
 crash-server/server.log
 crash-server/server-requests.log
+
+# OMO runtime state (not source)
+.omo/boulder.json*
+.omo/run-continuation/
