@@ -29,8 +29,8 @@
 
         <ImageButton
             android:id="@+id/btnHeaderHome"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_home"
             android:scaleType="fitCenter"
@@ -40,8 +40,8 @@
 
         <ImageButton
             android:id="@+id/btnHeaderPlaylist"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_playlist"
             android:scaleType="fitCenter"
@@ -51,19 +51,19 @@
 
         <ImageButton
             android:id="@+id/btnHeaderConvert"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@drawable/ic_convert"
+            android:src="@drawable/ic_download"
             android:scaleType="fitCenter"
             android:padding="8dp"
-            android:contentDescription="Convert"
+            android:contentDescription="Riwayat unduhan"
             app:tint="#8A9099" />
 
         <ImageButton
             android:id="@+id/btnHeaderSettings"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@android:drawable/ic_menu_preferences"
             android:scaleType="fitCenter"
@@ -108,10 +108,10 @@
 
             <ImageButton
                 android:id="@+id/btnClearPlaylistSearch"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:layout_gravity="center_vertical|end"
-                android:layout_marginEnd="5dp"
+                android:layout_marginEnd="2dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@android:drawable/ic_menu_close_clear_cancel"
                 android:contentDescription="Hapus kata kunci"
@@ -134,8 +134,8 @@
 
         <ImageButton
             android:id="@+id/btnNewPlaylist"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Playlist baru"
             android:src="@drawable/ic_add"
@@ -143,8 +143,8 @@
 
         <ImageButton
             android:id="@+id/btnImportPlaylist"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Import playlist dari folder"
             android:src="@drawable/ic_import"
@@ -152,8 +152,8 @@
 
         <ImageButton
             android:id="@+id/btnRenamePlaylist"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Rename playlist"
             android:src="@drawable/ic_edit"
@@ -161,8 +161,8 @@
 
         <ImageButton
             android:id="@+id/btnDeletePlaylist"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Hapus playlist"
             android:src="@drawable/ic_delete"
@@ -195,8 +195,8 @@
 
         <ImageButton
             android:id="@+id/btnPlayAll"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Putar playlist aktif"
             android:src="@drawable/ic_play"
@@ -205,8 +205,8 @@
 
         <ImageButton
             android:id="@+id/btnClearAll"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginStart="4dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Hapus semua"

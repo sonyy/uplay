@@ -516,7 +516,10 @@ class MainActivity : AppCompatActivity() {
             adapter.notifyDataSetChanged()
             loadHomeSuggestions()
         }
-        binding.btnClearQuery.setOnLongClickListener { true }
+        binding.btnClearQuery.setOnLongClickListener {
+            clearSearchHistoryFromDropdown()
+            true
+        }
         updateClearButtonVisibility()
         binding.etQuery.setOnFocusChangeListener { _, hasFocus ->
             if (hasFocus) showHistoryOnFocusIfEmpty()

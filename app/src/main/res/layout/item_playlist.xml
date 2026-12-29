@@ -89,8 +89,8 @@
 
     <ImageButton
         android:id="@+id/btnPlayPause"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:src="@drawable/ic_play"
         android:contentDescription="Putar"
@@ -100,8 +100,8 @@
 
     <ImageButton
         android:id="@+id/btnVideo"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
         android:layout_marginStart="2dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:src="@drawable/ic_video"
@@ -112,8 +112,8 @@
 
     <ImageButton
         android:id="@+id/btnDownload"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
         android:layout_marginStart="2dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:src="@drawable/ic_download"
@@ -124,8 +124,8 @@
 
     <ImageButton
         android:id="@+id/btnAddToPlaylist"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
         android:layout_marginStart="2dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:src="@drawable/ic_add"

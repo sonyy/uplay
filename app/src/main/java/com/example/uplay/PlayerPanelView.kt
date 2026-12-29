@@ -87,6 +87,9 @@ class PlayerPanelView @JvmOverloads constructor(
 
     private fun applyShuffleIcon() {
         val enabled = PlaylistStore.shuffleEnabled()
+        shuffleButton.setImageResource(
+            if (enabled) R.drawable.ic_shuffle else R.drawable.ic_shuffle_off
+        )
         shuffleButton.setColorFilter(
             if (enabled) 0xFFE3E3E3.toInt() else 0xFF8A9099.toInt(),
             android.graphics.PorterDuff.Mode.SRC_IN

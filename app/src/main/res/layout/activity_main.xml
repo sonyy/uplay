@@ -29,8 +29,8 @@
 
         <ImageButton
             android:id="@+id/btnHeaderHome"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_home"
             android:scaleType="fitCenter"
@@ -40,8 +40,8 @@
 
         <ImageButton
             android:id="@+id/btnPlaylist"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_playlist"
             android:scaleType="fitCenter"
@@ -51,19 +51,19 @@
 
         <ImageButton
             android:id="@+id/btnDownloads"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@drawable/ic_convert"
+            android:src="@drawable/ic_download"
             android:scaleType="fitCenter"
             android:padding="8dp"
             app:tint="#8A9099"
-            android:contentDescription="Convert" />
+            android:contentDescription="Riwayat unduhan" />
 
         <ImageButton
             android:id="@+id/btnSettingsQuick"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@android:drawable/ic_menu_preferences"
             android:scaleType="fitCenter"
@@ -111,10 +111,10 @@
 
                 <ImageButton
                     android:id="@+id/btnClearQuery"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:layout_gravity="center_vertical|end"
-                    android:layout_marginEnd="6dp"
+                    android:layout_marginEnd="2dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:src="@android:drawable/ic_menu_close_clear_cancel"
                     android:contentDescription="Hapus teks (tahan lama: hapus riwayat)"
