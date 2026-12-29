@@ -522,7 +522,15 @@ class DownloadService : Service() {
             }
             DownloadState.COMPLETED, DownloadState.CANCELED -> builder.setProgress(0, 0, false)
         }
-        nm.notify(task.id.hashCode(), builder.build())
+        // Active downloads update the foreground notification itself (id FOREGROUND_ID) so
+        // no stale "Menyiapkan..." entry lingers beside the live progress notification.
+        // Terminal states post to the task-specific id so stopForegroundCompat() removing
+        // FOREGROUND_ID does not erase the final "Selesai"/"Gagal" notification.
+        if (task.state == DownloadState.DOWNLOADING || task.state == DownloadState.CONVERTING || task.state == DownloadState.QUEUED) {
+            startForeground(FOREGROUND_ID, builder.build())
+        } else {
+            nm.notify(task.id.hashCode(), builder.build())
+        }
     }
 
     private fun startForegroundSafe(task: DownloadTask) {
